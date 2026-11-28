@@ -113,7 +113,7 @@ public final class EscalatorClient {
                 EscalatorDefinition definition = loadDefinition(message.getCompound("definition"));
                 if (definition == null) return;
                 BlockPos pos = BlockPos.of(message.getLong("pos"));
-                if (draft == null || !draft.matchesEdit(definition)) draft = new EscalatorScreen(pos, definition);
+                if (draft == null || !draft.matchesEdit(pos, definition)) draft = new EscalatorScreen(pos, definition);
                 client.setScreen(draft);
             }
             case "applied" -> {

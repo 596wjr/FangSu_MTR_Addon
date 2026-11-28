@@ -70,8 +70,9 @@ final class EscalatorScreen extends ThemedConfigScreen {
     }
 
     boolean matchesBuild(long[] selected) { return Arrays.equals(nodes, selected); }
-    boolean matchesEdit(EscalatorDefinition definition) {
-        return original != null && original.id().equals(definition.id()) && original.revision() == definition.revision();
+    boolean matchesEdit(BlockPos pos, EscalatorDefinition definition) {
+        return original != null && target.equals(pos)
+                && original.id().equals(definition.id()) && original.revision() == definition.revision();
     }
 
     @Override public boolean isPauseScreen() { return false; }
