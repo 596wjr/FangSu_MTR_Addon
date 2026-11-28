@@ -36,6 +36,12 @@
 }
 ```
 
-内置的 `escalator_2.bbmodel` 和 `escalator_1_5.bbmodel` 都能在 Blockbench 中编辑。使用 OBJ 扩展时，将 `model` 指向 `.obj`，按同样的坐标、尺寸和模块规则使用 `g body`、`g step` 等分组导出。无贴图材质使用 `usemtl _`，其他材质遵循方速现有 OBJ 贴图约定。
+内置的 `escalator_2_detailed.bbmodel` 和 `escalator_1_5_detailed.bbmodel` 可在 Blockbench 中编辑。玻璃引用原版 `minecraft:textures/block/glass.png`。Blockbench 里可临时载入客户端对应的原版贴图查看。使用 OBJ 扩展时，将 `model` 指向 `.obj`，按同样的坐标、尺寸和模块规则使用 `g body`、`g step` 等分组导出。无贴图材质使用 `usemtl _`，其他材质遵循方速现有 OBJ 贴图约定。
 
 可直接安装 [BBModel 样例资源包](examples/escalator-bbmodel)。
+
+## 扶梯端部与检修盖板
+
+`integratedEnds: true` 使 `start` 和 `end` 取代同一区间的重复梯身、踏步和扶手，从节点所在格的外边缘接入相邻地面。旧配置默认使用原有端板规则。已建扶梯可用扳手重新选中当前内置样式，再预览并应用新版模型和碰撞。
+
+独立的扶梯检修盖板宽 1 格、厚 1/8 格，可铺在出入口外的地面上。铺设方向控制金属槽纹。预览按钮会收起配置页并显示粒子，重新打开配置后可以放置。创造模式可跳过预览直接放置并覆盖冲突方块，若与其他扶梯的碰撞相交，则整台替换该扶梯。

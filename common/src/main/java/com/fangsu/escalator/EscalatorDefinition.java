@@ -110,7 +110,7 @@ public record EscalatorDefinition(UUID id, int revision, Endpoint start, Endpoin
     }
 
     public record Style(ResourceLocation id, ResourceLocation model, String name, double width, double offset,
-                        double speed, Map<Part, Module> parts) {
+                        double speed, boolean integratedEnds, Map<Part, Module> parts) {
         public Style {
             if (name.isBlank() || name.length() > 128 || id.toString().length() > 128
                     || model.toString().length() > 192
@@ -121,6 +121,9 @@ public record EscalatorDefinition(UUID id, int revision, Endpoint start, Endpoin
             bounds(offset, -1, 1);
             bounds(speed, 0.1, 3);
             parts = Map.copyOf(parts);
+            if (integratedEnds && !(parts.containsKey(Part.START) && parts.containsKey(Part.END))) {
+                throw new IllegalArgumentException("integrated ends require two modules");
+            }
             Module step = parts.get(Part.STEP);
             if (!parts.containsKey(Part.BODY) || step == null || step.boxes().stream().noneMatch(box ->
                     box.minZ() == 0 && box.maxZ() == step.length() && box.maxY() == 0)) {
@@ -139,6 +142,9 @@ public record EscalatorDefinition(UUID id, int revision, Endpoint start, Endpoin
             }
         }
 
+        public double firstEndLength() { return integratedEnds ? parts.get(Part.START).length() : 0; }
+        public double lastEndLength() { return integratedEnds ? parts.get(Part.END).length() : 0; }
+
         public CompoundTag write() {
             CompoundTag tag = new CompoundTag();
             tag.putString("id", id.toString());
@@ -147,6 +153,7 @@ public record EscalatorDefinition(UUID id, int revision, Endpoint start, Endpoin
             tag.putDouble("width", width);
             tag.putDouble("offset", offset);
             tag.putDouble("speed", speed);
+            tag.putBoolean("integratedEnds", integratedEnds);
             CompoundTag modules = new CompoundTag();
             parts.forEach((key, part) -> modules.put(key.name(), part.write()));
             tag.put("parts", modules);
@@ -161,7 +168,7 @@ public record EscalatorDefinition(UUID id, int revision, Endpoint start, Endpoin
             }
             return new Style(new ResourceLocation(tag.getString("id")), new ResourceLocation(tag.getString("model")),
                     tag.getString("name"), tag.getDouble("width"), tag.getDouble("offset"),
-                    tag.getDouble("speed"), parts);
+                    tag.getDouble("speed"), tag.getBoolean("integratedEnds"), parts);
         }
     }
 

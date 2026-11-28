@@ -20,6 +20,10 @@ public class ModBlocks {
     public static final RegistrySupplier<Item> ITEM_AUTO_PLATFORM_COMPONENT = RegisterUtil.addBlockItem("auto_platform_component", BLOCK_AUTO_PLATFORM_COMPONENT);
     public static final RegistrySupplier<Block> BLOCK_ESCALATOR_NODE = RegisterUtil.addBlock("escalator_node", BlockEscalatorNode::new);
     public static final RegistrySupplier<Item> ITEM_ESCALATOR_NODE = RegisterUtil.addBlockItem("escalator_node", BLOCK_ESCALATOR_NODE);
+    public static final RegistrySupplier<Block> BLOCK_ESCALATOR_LANDING_PLATE =
+            RegisterUtil.addBlock("escalator_landing_plate", BlockEscalatorLandingPlate::new);
+    public static final RegistrySupplier<Item> ITEM_ESCALATOR_LANDING_PLATE =
+            RegisterUtil.addBlockItem("escalator_landing_plate", BLOCK_ESCALATOR_LANDING_PLATE);
     public static final RegistrySupplier<Block> BLOCK_ESCALATOR_PART = RegisterUtil.addBlock("escalator_part", BlockEscalatorPart::new);
     public static final RegistrySupplier<BlockEntityType<com.fangsu.blockEntities.BlockEntityEscalatorPart>> BLOCK_ENTITY_ESCALATOR_PART =
             RegisterUtil.addBlockEntity("escalator_part", BLOCK_ESCALATOR_PART, com.fangsu.blockEntities.BlockEntityEscalatorPart::new);

@@ -475,9 +475,8 @@
   "ui.fangsu.escalator.cleared": "已清除扶梯節點選擇",
   "ui.fangsu.escalator.build_title": "建造扶梯",
   "ui.fangsu.escalator.edit_title": "調整扶梯",
-  "ui.fangsu.escalator.preview_hint": "確認放置前請先預覽路徑。",
-  "ui.fangsu.escalator.preview": "預覽",
-  "ui.fangsu.escalator.view": "查看粒子",
+  "ui.fangsu.escalator.preview_hint": "用粒子預覽檢查扶梯路徑和衝突格。",
+  "ui.fangsu.escalator.preview": "粒子預覽",
   "ui.fangsu.escalator.place": "放置",
   "ui.fangsu.escalator.apply": "套用",
   "ui.fangsu.escalator.style": "樣式  %s",
@@ -512,5 +511,10 @@
   "ui.fangsu.escalator.style.1_5_glass_left": "1.5 格 · 玻璃扶手 · 左靠牆",
   "ui.fangsu.escalator.style.1_5_glass_right": "1.5 格 · 玻璃扶手 · 右靠牆",
   "ui.fangsu.escalator.style.1_5_metal_left": "1.5 格 · 金屬扶手 · 左靠牆",
-  "ui.fangsu.escalator.style.1_5_metal_right": "1.5 格 · 金屬扶手 · 右靠牆"
+  "ui.fangsu.escalator.style.1_5_metal_right": "1.5 格 · 金屬扶手 · 右靠牆",
+  "block.fangsu.escalator_landing_plate": "扶梯檢修蓋板",
+  "block.fangsu.escalator_landing_plate.desc": "可鋪在扶梯出入口地面上的薄金屬蓋板。",
+  "ui.fangsu.escalator.force_ready": "創造模式將覆蓋 %s 個衝突格和 %s 台重疊扶梯。",
+  "ui.fangsu.escalator.resume_build": "手持連接器對空氣右鍵重新開啟設定。",
+  "ui.fangsu.escalator.resume_edit": "用扳手右鍵同一處重新開啟設定。"
 }

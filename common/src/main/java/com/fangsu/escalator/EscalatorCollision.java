@@ -72,17 +72,14 @@ public final class EscalatorCollision {
             var module = entry.getValue();
             for (var box : module.boxes()) {
                 if (part == Part.START || part == Part.END) {
-                    var frame = path.sample(part == Part.START ? 0 : path.length());
-                    raster.fixed(frame, box);
+                    double base = part == Part.START ? 0 : path.length();
+                    if (style.integratedEnds()) raster.sample(path, base, path.length(), box, false);
+                    else raster.fixed(path.sample(base), box);
                     continue;
                 }
-                for (double base = 0; base < path.length(); base += module.length()) {
-                    double end = Math.min(path.length(), base + box.maxZ());
-                    for (double d = base + box.minZ(); d < end - EPSILON; d += 0.125) {
-                        var first = path.sample(d);
-                        var last = path.sample(Math.min(end, d + 0.125));
-                        raster.sweep(first, last, box, part == Part.STEP);
-                    }
+                double limit = path.length() - style.lastEndLength();
+                for (double base = style.firstEndLength(); base < limit; base += module.length()) {
+                    raster.sample(path, base, limit, box, part == Part.STEP);
                 }
             }
         }
@@ -96,6 +93,13 @@ public final class EscalatorCollision {
     private static final class Raster {
         private final Map<BlockPos, BitSet> cells = new HashMap<>();
         private int work;
+
+        void sample(EscalatorGeometry.Path path, double base, double limit, EscalatorDefinition.Box box, boolean tread) {
+            double end = Math.min(limit, base + box.maxZ());
+            for (double d = base + box.minZ(); d < end - EPSILON; d += 0.125) {
+                sweep(path.sample(d), path.sample(Math.min(end, d + 0.125)), box, tread);
+            }
+        }
 
         void fixed(EscalatorGeometry.Frame frame, EscalatorDefinition.Box box) {
             for (double z = box.minZ(); z < box.maxZ() - EPSILON; z += 0.125) {

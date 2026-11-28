@@ -1,0 +1,46 @@
+{
+  "textures": {
+    "particle": "fangsu:block/escalator_landing_plate",
+    "top": "fangsu:block/escalator_landing_plate",
+    "edge": "minecraft:block/smooth_stone"
+  },
+  "elements": [
+    {
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        16,
+        2,
+        16
+      ],
+      "faces": {
+        "down": {
+          "texture": "#edge",
+          "cullface": "down"
+        },
+        "up": {
+          "texture": "#top"
+        },
+        "north": {
+          "texture": "#edge",
+          "cullface": "north"
+        },
+        "south": {
+          "texture": "#edge",
+          "cullface": "south"
+        },
+        "east": {
+          "texture": "#edge",
+          "cullface": "east"
+        },
+        "west": {
+          "texture": "#edge",
+          "cullface": "west"
+        }
+      }
+    }
+  ]
+}

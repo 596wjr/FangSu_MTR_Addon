@@ -41,7 +41,6 @@ final class EscalatorScreen extends ThemedConfigScreen {
     private boolean removing;
     private Button previewButton;
     private Button applyButton;
-    private Button viewButton;
 
     EscalatorScreen(long[] nodes) {
         this(nodes, BlockPos.ZERO, null);
@@ -80,13 +79,11 @@ final class EscalatorScreen extends ThemedConfigScreen {
     @Override protected void buildFixedWidgets() {
         int x = getPanelLeft(), y = height - 40;
         int width = getPanelRight() - x;
-        int column = (width - 12) / 4;
+        int column = (width - 8) / 3;
         previewButton = addFixedWidget(themedButton(x, y, column, 18, text("preview"), button -> preview()));
-        viewButton = addFixedWidget(themedButton(x + column + 4, y, column, 18, text("view"),
-                button -> Minecraft.getInstance().setScreen(null)));
-        applyButton = addFixedWidget(primary(themedButton(x + 2 * (column + 4), y, column, 18,
+        applyButton = addFixedWidget(primary(themedButton(x + column + 4, y, column, 18,
                 text(original == null ? "place" : "apply"), button -> apply())));
-        closeButton = addFixedWidget(themedButton(x + 3 * (column + 4), y, column, 18,
+        closeButton = addFixedWidget(themedButton(x + 2 * (column + 4), y, column, 18,
                 ComponentHelper.translatable("gui.back"), button -> onClose()));
         buttons();
     }
@@ -183,6 +180,7 @@ final class EscalatorScreen extends ThemedConfigScreen {
             status = text("pending");
             expires = tickNow() + 200;
             EscalatorClient.send("preview", value);
+            Minecraft.getInstance().setScreen(null);
         } catch (IllegalArgumentException error) {
             status = text("error.settings");
         }
@@ -198,6 +196,15 @@ final class EscalatorScreen extends ThemedConfigScreen {
             CompoundTag value = new CompoundTag();
             value.putUUID("token", token);
             sendApply("confirm", value);
+        } else if (creative()) {
+            try {
+                CompoundTag value = target();
+                value.put("settings", settings().write());
+                sendApply("place", value);
+            } catch (IllegalArgumentException error) {
+                status = text("error.settings");
+                requestRebuild();
+            }
         }
     }
 
@@ -219,8 +226,16 @@ final class EscalatorScreen extends ThemedConfigScreen {
                 expires = tickNow() + 1200;
                 dots = EscalatorClient.dots(message);
                 conflicts = Arrays.stream(message.getLongArray("conflicts")).mapToObj(BlockPos::of).toList();
-                status = token == null ? text("error.blocked") : text("ready",
+                if (token == null) status = text("error.blocked");
+                else if (message.getInt("conflictCount") > 0) {
+                    status = text("force_ready", message.getInt("conflictCount"), message.getInt("displaced"));
+                } else status = text("ready",
                         String.format(Locale.ROOT, "%.1f", message.getDouble("angle")), message.getInt("cells"));
+                var client = Minecraft.getInstance();
+                if (client.player != null && client.screen != this) {
+                    client.player.displayClientMessage(token == null ? status : status.copy().append(" ")
+                            .append(text(original == null ? "resume_build" : "resume_edit")), true);
+                }
             }
             case "error" -> {
                 applying = false;
@@ -272,8 +287,13 @@ final class EscalatorScreen extends ThemedConfigScreen {
     private void buttons() {
         if (applyButton == null) return;
         previewButton.active = !applying && request == null && style != null;
-        viewButton.active = !dots().isEmpty();
-        applyButton.active = !applying && (token != null && tickNow() < expires || motionOnly());
+        applyButton.active = !applying && request == null
+                && (token != null && tickNow() < expires || motionOnly() || creative() && style != null);
+    }
+
+    private static boolean creative() {
+        var player = Minecraft.getInstance().player;
+        return player != null && player.isCreative();
     }
 
     private String motionName() {

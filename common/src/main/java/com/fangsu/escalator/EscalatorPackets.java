@@ -93,6 +93,11 @@ public final class EscalatorPackets {
         try {
             switch (op) {
                 case "preview" -> preview(player, request);
+                case "place" -> {
+                    if (!player.isCreative()) throw new IllegalArgumentException("stale");
+                    EscalatorManager.confirm(player, prepare(player, request));
+                    send(player, packet("applied"));
+                }
                 case "confirm" -> {
                     if (!request.hasUUID("token")) return;
                     EscalatorManager.Plan plan = PREVIEWS.remove(player.getUUID());
@@ -122,7 +127,7 @@ public final class EscalatorPackets {
         }
     }
 
-    private static void preview(ServerPlayer player, CompoundTag request) {
+    private static EscalatorManager.Plan prepare(ServerPlayer player, CompoundTag request) {
         ServerLevel level = level(player);
         long tick = level.getGameTime();
         UUID playerId = player.getUUID();
@@ -130,19 +135,26 @@ public final class EscalatorPackets {
         if (previous != null && tick >= previous && tick - previous < 10) throw new IllegalArgumentException("busy");
         PREVIEW_TICKS.put(playerId, tick);
         PREVIEWS.remove(playerId);
-        if (!request.hasUUID("request")) return;
         UUID id = request.hasUUID("id") ? request.getUUID("id") : null;
         var settings = EscalatorDefinition.Settings.read(request.getCompound("settings"));
         var plan = EscalatorManager.preview(player, BlockPos.of(request.getLong("pos")), id, settings);
         if (id != null && request.getInt("revision") != plan.previous().definition().revision()) {
             throw new IllegalArgumentException("stale");
         }
-        var conflicts = EscalatorManager.conflicts(player, plan);
+        return plan;
+    }
+
+    private static void preview(ServerPlayer player, CompoundTag request) {
+        if (!request.hasUUID("request")) return;
+        var plan = prepare(player, request);
+        UUID playerId = player.getUUID();
+        var settings = plan.definition().settings();
+        var placement = EscalatorManager.placement(player, plan);
         CompoundTag reply = packet("preview");
         reply.putUUID("request", request.getUUID("request"));
         reply.putDouble("angle", plan.path().slopeDegrees());
         reply.putInt("cells", plan.cells().size());
-        if (conflicts.isEmpty()) {
+        if (placement.conflicts() == 0 || player.isCreative()) {
             PREVIEWS.put(playerId, plan);
             reply.putUUID("token", plan.token());
         }
@@ -157,7 +169,9 @@ public final class EscalatorPackets {
             }
         }
         reply.put("dots", dots);
-        reply.putLongArray("conflicts", conflicts.stream().mapToLong(BlockPos::asLong).toArray());
+        reply.putInt("conflictCount", placement.conflicts());
+        reply.putInt("displaced", placement.displaced().size());
+        reply.putLongArray("conflicts", placement.highlights().stream().mapToLong(BlockPos::asLong).toArray());
         send(player, reply);
     }
 

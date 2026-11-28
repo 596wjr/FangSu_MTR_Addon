@@ -1090,9 +1090,8 @@
   "ui.fangsu.escalator.cleared": "Escalator selection cleared",
   "ui.fangsu.escalator.build_title": "Build escalator",
   "ui.fangsu.escalator.edit_title": "Edit escalator",
-  "ui.fangsu.escalator.preview_hint": "Preview the path before confirming placement.",
-  "ui.fangsu.escalator.preview": "Preview",
-  "ui.fangsu.escalator.view": "View in world",
+  "ui.fangsu.escalator.preview_hint": "Use the particle preview to check the path and occupied cells.",
+  "ui.fangsu.escalator.preview": "Preview in world",
   "ui.fangsu.escalator.place": "Place",
   "ui.fangsu.escalator.apply": "Apply",
   "ui.fangsu.escalator.style": "Style  %s",
@@ -1127,5 +1126,10 @@
   "ui.fangsu.escalator.style.1_5_glass_left": "1.5 blocks · Glass · Left wall",
   "ui.fangsu.escalator.style.1_5_glass_right": "1.5 blocks · Glass · Right wall",
   "ui.fangsu.escalator.style.1_5_metal_left": "1.5 blocks · Metal · Left wall",
-  "ui.fangsu.escalator.style.1_5_metal_right": "1.5 blocks · Metal · Right wall"
+  "ui.fangsu.escalator.style.1_5_metal_right": "1.5 blocks · Metal · Right wall",
+  "block.fangsu.escalator_landing_plate": "Escalator landing plate",
+  "block.fangsu.escalator_landing_plate.desc": "Thin stainless steel access plate for escalator entrances and exits.",
+  "ui.fangsu.escalator.force_ready": "Creative placement will replace %s occupied cells and %s overlapping escalators.",
+  "ui.fangsu.escalator.resume_build": "Right-click air with the connector to reopen.",
+  "ui.fangsu.escalator.resume_edit": "Right-click the same part with the wrench to reopen."
 }

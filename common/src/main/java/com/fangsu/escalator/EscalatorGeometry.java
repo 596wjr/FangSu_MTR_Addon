@@ -105,6 +105,11 @@ public final class EscalatorGeometry {
         Vec3 finish = definition.end().direction().scale(-1);
         Vec3 start = anchor(definition.start(), forward, settings.style().offset());
         Vec3 end = anchor(definition.end(), finish, settings.style().offset());
+        if (settings.style().integratedEnds()) {
+            // 两端从节点所在格的入口边缘接入，方便在相邻格铺独立检修盖板。
+            start = start.subtract(forward.scale(0.5 / Math.max(Math.abs(forward.x), Math.abs(forward.z))));
+            end = end.add(finish.scale(0.5 / Math.max(Math.abs(finish.x), Math.abs(finish.z))));
+        }
         if (start.distanceTo(end) > MAX_SPAN || definition.start().pos().equals(definition.end().pos())) {
             throw new IllegalArgumentException("space");
         }
@@ -151,6 +156,9 @@ public final class EscalatorGeometry {
                     seams[j] = Mth.lerp((boundaries[j] - from) / (point.distance() - from), distances[i - 1], distances[i]);
                 }
             }
+        }
+        if (distances[distances.length - 1] < settings.style().firstEndLength() + settings.style().lastEndLength() + 0.125) {
+            throw new IllegalArgumentException("space");
         }
         checkSectionClearance(frames, settings.style());
         return new Path(frames, distances, seams, Math.toDegrees(Math.atan(profile.grade())));

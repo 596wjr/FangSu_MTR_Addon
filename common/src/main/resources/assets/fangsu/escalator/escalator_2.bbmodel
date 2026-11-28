@@ -3454,12 +3454,9 @@
       "saved": true
     },
     {
-      "name": "escalator_glass.png",
-      "path": "escalator_glass.png",
-      "relative_path": "escalator_glass.png",
+      "name": "minecraft:textures/block/glass.png",
       "id": "3",
       "uuid": "f9a89a16-a3c5-5b6f-93ea-17b8660bb740",
-      "source": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAmklEQVR4nO3XsQ2AQAiFYXazdhkr4woOZONwRotLjHp3wHvQWNCR8BU0v6zbPp8zTsvAmtoNaS2wERcgE1EAWYgbIAPxAEQjXgGRiE9AFKIKiEA0AWxEF4CJ6AawECoAA6EGoBEmABJhBqAQLgAC4QZ4ERCABwEDWBFQgAUBB2gRFIAGQQP0IiSzCQrgD5NMxB8mon0aNCI9TA6GS0k5n7dhkAAAAABJRU5ErkJggg==",
       "width": 32,
       "height": 32,
       "uv_width": 16,

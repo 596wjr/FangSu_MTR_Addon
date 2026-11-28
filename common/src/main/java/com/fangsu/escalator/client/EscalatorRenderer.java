@@ -88,16 +88,19 @@ public final class EscalatorRenderer {
                     MainClient.drawScheduler.enqueue(section.cluster, matrix, light(level, section.bounds.getCenter()));
                 }
                 double phase = instance.definition().phase(level.getGameTime() + partialTick);
-                double radius = instance.definition().settings().style().width() / 2 + 0.25;
+                var style = instance.definition().settings().style();
+                double from = style.firstEndLength();
+                double to = path.length() - style.lastEndLength();
+                double radius = style.width() / 2 + 0.25;
                 RawModel moving = new RawModel();
                 for (Part part : List.of(Part.STEP, Part.HANDRAIL)) {
                     var template = layout.templates().get(part);
                     if (template == null) continue;
                     double pitch = template.length();
-                    double first = phase - Math.floor(phase / pitch) * pitch - pitch;
-                    for (double d = first; d < path.length(); d += pitch) {
-                        if (d + pitch <= 0 || !visible(instance.chunks(), bounds(path, d, d + pitch, radius), cameraPos)) continue;
-                        EscalatorMeshBuilder.append(moving, template, path, layout.origin(), d);
+                    double first = from + phase - Math.floor(phase / pitch) * pitch - pitch;
+                    for (double d = first; d < to; d += pitch) {
+                        if (d + pitch <= from || !visible(instance.chunks(), bounds(path, d, d + pitch, radius), cameraPos)) continue;
+                        EscalatorMeshBuilder.append(moving, template, path, layout.origin(), d, from, to, style.integratedEnds());
                     }
                 }
                 moving.writeBlazeBuffer(dynamic, matrix, light(level, path.sample(path.closest(cameraPos)).center()), MainClient.drawContext);
@@ -114,17 +117,20 @@ public final class EscalatorRenderer {
         Vec3 origin = Vec3.atLowerCornerOf(definition.start().pos());
         var templates = EscalatorStyleRegistry.templates(definition.settings().style());
         var path = instance.path();
-        double radius = definition.settings().style().width() / 2 + 0.25;
+        var style = definition.settings().style();
+        double from = style.firstEndLength();
+        double to = path.length() - style.lastEndLength();
+        double radius = style.width() / 2 + 0.25;
         List<Segment> sections = new ArrayList<>();
         var body = templates.get(Part.BODY);
         int tilesPerSection = Math.max(1, (int) (8 / body.length()));
         double span = tilesPerSection * body.length();
-        for (double base = 0; base < path.length(); base += span) {
-            Segment section = new Segment(bounds(path, base, base + span, radius));
+        for (double base = from; base < to; base += span) {
+            Segment section = new Segment(bounds(path, base, Math.min(to, base + span), radius));
             for (int i = 0; i < tilesPerSection; i++) {
                 double d = base + i * body.length();
-                if (d >= path.length()) break;
-                EscalatorMeshBuilder.append(section.model, body, path, origin, d);
+                if (d >= to) break;
+                EscalatorMeshBuilder.append(section.model, body, path, origin, d, from, to, style.integratedEnds());
             }
             sections.add(section);
         }
@@ -134,7 +140,7 @@ public final class EscalatorRenderer {
             double d = part == Part.START ? 0 : path.length();
             double extent = template.length();
             Segment section = new Segment(bounds(path, d - extent, d + extent, radius));
-            EscalatorMeshBuilder.append(section.model, template, path, origin, d);
+            EscalatorMeshBuilder.append(section.model, template, path, origin, d, 0, path.length(), style.integratedEnds());
             sections.add(section);
         }
         return new Layout(origin, List.copyOf(sections), templates);

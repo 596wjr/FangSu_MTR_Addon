@@ -65,16 +65,19 @@ final class EscalatorMeshBuilder {
         }
     }
 
-    static void append(RawModel out, Template template, EscalatorGeometry.Path path, Vec3 origin, double base) {
-        boolean fixed = template.part() == Part.START || template.part() == Part.END;
+    static void append(RawModel out, Template template, EscalatorGeometry.Path path, Vec3 origin, double base,
+                       double from, double to, boolean integratedEnds) {
+        boolean fixed = !integratedEnds && (template.part() == Part.START || template.part() == Part.END);
         boolean step = template.part() == Part.STEP;
         double height = path.sample(base + template.length() / 2).center().y;
-        double limit = path.length() - base;
+        double limit = to - base;
         double[] seams = path.seams();
         for (Triangle triangle : template.triangles()) {
             List<Vertex> polygon = triangle.vertices();
             if (!fixed) {
-                if (base < 0) polygon = clip(polygon, -base, true);
+                if (from > base || template.part() == Part.END) {
+                    polygon = clip(polygon, from - base, true);
+                }
                 if (limit < template.length()) polygon = clip(polygon, limit, false);
             }
             if (polygon.size() < 3) continue;

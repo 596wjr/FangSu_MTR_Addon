@@ -79,7 +79,8 @@ final class EscalatorStyleRegistry {
         return new Style(id(file, json.get("id").getAsString()), id(file, json.get("model").getAsString()),
                 json.get("name").getAsString(), json.get("width").getAsDouble(),
                 json.has("offset") ? json.get("offset").getAsDouble() : 0,
-                json.has("speed") ? json.get("speed").getAsDouble() : 1, parts);
+                json.has("speed") ? json.get("speed").getAsDouble() : 1,
+                json.has("integratedEnds") && json.get("integratedEnds").getAsBoolean(), parts);
     }
 
     private static ResourceLocation id(ResourceLocation file, String value) {
