@@ -3,7 +3,7 @@ package com.fangsu.items;
 import com.fangsu.mappings.ComponentHelper;
 import com.fangsu.ticketSystem.FareInfo;
 import com.fangsu.ticketSystem.FareType;
-import com.fangsu.utils.RegisterUtil;
+import com.fangsu.ticketSystem.v2.TicketCards;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Player;
@@ -80,8 +80,10 @@ public class ItemIcCard extends ItemPreviewableTicket implements TicketItem {
 
     @Override
     public void appendHoverText(ItemStack stack, Level level, List<Component> tooltip, TooltipFlag flag) {
-        if (stack.getTag()!=null && stack.getTag().contains(com.fangsu.ticketSystem.v2.TicketCards.KEY)) { ItemNetworkTicket.tooltip(stack, tooltip); return; }
-        RegisterUtil.addDescTooltip(tooltip, "item.fangsu.ic_card.desc");
+        CompoundTag tag = stack.getTag();
+        if (tag != null && tag.contains(TicketCards.KEY)) {
+            ItemNetworkTicket.tooltip(stack, tooltip);
+        }
     }
 
     private int computeFare(int entryZone, FareInfo info) {

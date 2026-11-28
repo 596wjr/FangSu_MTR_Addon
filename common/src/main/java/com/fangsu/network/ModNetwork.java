@@ -73,6 +73,7 @@ public class ModNetwork {
 
     public static void init() {
         com.fangsu.ticketSystem.v2.TicketPackets.register();
+        com.fangsu.train.data.TrainDataNetwork.register();
         com.fangsu.platform.CurvedPlatformPackets.registerServer();
         com.fangsu.platform.PlatformDoorPackets.registerServer();
         com.fangsu.platform.PlatformDoorTrainDriver.register();
@@ -106,6 +107,8 @@ public class ModNetwork {
         DisplacementToolPackets.registerServer();
         // 逐轨道超高（P5-5）：注册位置紧挨 NODE_REFRESH_RAIL 的语义位置
         RailTiltPackets.registerServer();
+        ServiceRailPackets.registerServer();
+        RouteGroupPackets.registerServer();
         com.fangsu.train.DoorOpenCacheNet.registerServer();
         // 道岔（P6）：构建请求 C2S，判定入口在客户端，服务端只做权威校验
         TurnoutBuildRequestPayload.registerServer();
@@ -294,6 +297,7 @@ public class ModNetwork {
             FriendlyByteBuf buf,
             NetworkManager.PacketContext ctx
     ) {
+        if (buf.readableBytes() < Long.BYTES) return;
         BlockPos pos = buf.readBlockPos();
         byte[] payload = new byte[buf.readableBytes()];
         buf.readBytes(payload);
@@ -307,12 +311,17 @@ public class ModNetwork {
             //#else
             //$$ Level level = player.level;
             //#endif
-            BlockEntity be = level.getBlockEntity(pos);
-
-            if (be instanceof BlockEntityScreendoorCentralControl ctrl) {
+            if (player.isSpectator() || !level.hasChunkAt(pos) || !level.mayInteract(player, pos)
+                    || player.distanceToSqr(pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5) > 64
+            ) return;
+            if (level.getBlockEntity(pos) instanceof BlockEntityScreendoorCentralControl ctrl) {
                 FriendlyByteBuf safeBuf =
                         new FriendlyByteBuf(io.netty.buffer.Unpooled.wrappedBuffer(payload));
-                ctrl.readSync(safeBuf);
+                try {
+                    ctrl.readSync(safeBuf, player);
+                } finally {
+                    safeBuf.release();
+                }
             }
         });
     }

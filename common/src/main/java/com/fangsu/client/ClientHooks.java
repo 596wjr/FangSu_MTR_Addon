@@ -9,6 +9,7 @@ import com.fangsu.drawing.sign.SignItem;
 import com.fangsu.ui.RouteSelectInfo;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
 
 import java.util.List;
 import java.util.Map;
@@ -19,6 +20,8 @@ public final class ClientHooks {
     public static java.util.function.Consumer<String> REMOVE_TICKET_TEXTURE = id -> {};
     public static java.util.function.Consumer<BlockPos> OPEN_TICKETING = pos -> {};
     public static Consumer<net.minecraft.world.item.ItemStack> OPEN_TICKET_PREVIEW = stack -> {};
+    public static java.util.function.BiConsumer<net.minecraft.world.InteractionHand, ItemStack> OPEN_SERVICE_RAIL_TOOL
+            = (hand, stack) -> {};
 
     public static Consumer<FunctionalObjBlockEntity> OPEN_OBJ_BLOCK_CONFIG_SCREEN
             = blockEntity -> {
