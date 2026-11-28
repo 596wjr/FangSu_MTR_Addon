@@ -152,6 +152,11 @@ public class ModelManager {
         return result;
     }
 
+    /** 实例网格由调用方持有和释放，不写入全局模型缓存。 */
+    public ModelCluster uploadTransientVertArrays(RawModel rawModel) {
+        return createVertArrays(rawModel);
+    }
+
     private ModelCluster createVertArrays(RawModel rawModel) {
         if (GlStateTracker.isStateProtected) {
             return new ModelCluster(rawModel, DEFAULT_MAPPING, this);

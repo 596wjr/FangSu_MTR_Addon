@@ -13,6 +13,7 @@ public class ModItems {
             () -> new ItemServiceRail(com.fangsu.mtr.rail.ServiceRail.Kind.BYPASS));
     public static final RegistrySupplier<Item> ITEM_PARKING_RAIL = RegisterUtil.addItem("parking_rail",
             () -> new ItemServiceRail(com.fangsu.mtr.rail.ServiceRail.Kind.PARKING));
+    public static final RegistrySupplier<Item> ITEM_ESCALATOR_CONNECTOR = RegisterUtil.addItem("escalator_connector", ItemEscalatorConnector::new);
     public static final RegistrySupplier<Item> ITEM_CURVED_PLATFORM = RegisterUtil.addItem("curved_platform_tool", ItemCurvedPlatform::new);
     public static final RegistrySupplier<Item> ITEM_PLATFORM_RAIL_SELECTOR = RegisterUtil.addItem("platform_rail_selector", ItemPlatformRailSelector::new);
     public static final RegistrySupplier<Item> ITEM_PLATFORM_CONFIGURATOR = RegisterUtil.addItem("platform_configurator", () -> new ItemPlatformTool(ItemPlatformTool.Role.CONFIGURE));

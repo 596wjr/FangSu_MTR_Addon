@@ -46,6 +46,7 @@ public class MainClient {
     public static void initClient() {
         com.fangsu.client.ClientHooks.OPEN_SERVICE_RAIL_TOOL = com.fangsu.ui.ServiceRailScreen::openTool;
         com.fangsu.platform.CurvedPlatformClient.init();
+        com.fangsu.escalator.client.EscalatorClient.init();
         com.fangsu.platform.PlatformDoorClient.init();
         com.fangsu.announcements.AnnouncementClient.init();
         ModBlocks.initClient();
@@ -116,6 +117,7 @@ public class MainClient {
 
             try {
                 CustomItems.getInstance().init();
+                com.fangsu.escalator.client.EscalatorClient.reload(resourceManager);
             } catch (Exception e) {
                 Main.LOGGER.error("[FangSu] CustomItems.init failed", e);
             }

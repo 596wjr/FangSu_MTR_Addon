@@ -1,0 +1,361 @@
+package com.fangsu.escalator;
+
+import com.fangsu.Main;
+import com.fangsu.blockEntities.BlockEntityEscalatorPart;
+import com.fangsu.blockEntities.BlockEntityEscalatorPart.Member;
+import com.fangsu.blocks.BlockEscalatorNode;
+import com.fangsu.blocks.ModBlocks;
+import com.fangsu.items.ItemEscalatorConnector;
+import com.fangsu.items.ModItems;
+import com.fangsu.mappings.ComponentHelper;
+import com.fangsu.platform.PlatformPlacementPolicy;
+import dev.architectury.event.events.common.TickEvent;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.WeakHashMap;
+import java.util.function.Function;
+import java.util.concurrent.ConcurrentLinkedQueue;
+
+public final class EscalatorManager {
+    private static final Map<ServerLevel, Set<UUID>> REMOVED = new WeakHashMap<>();
+    private static final ConcurrentLinkedQueue<LoadedCell> LOADED = new ConcurrentLinkedQueue<>();
+    private static volatile boolean changing;
+
+    private record LoadedCell(ServerLevel level, BlockPos pos, long until) { }
+
+    record Plan(ServerLevel level, UUID token, long expiry, BlockPos target,
+                EscalatorData.Entry previous, EscalatorDefinition definition,
+                EscalatorGeometry.Path path, Map<BlockPos, EscalatorCollision.Cell> cells) { }
+
+    private record Snapshot(BlockState state, Map<UUID, Member> members) { }
+    public record Ride(EscalatorDefinition definition, EscalatorGeometry.Path path) { }
+
+    private EscalatorManager() { }
+
+    public static void init() {
+        TickEvent.SERVER_POST.register(server -> {
+            int size = Math.min(LOADED.size(), 1024);
+            for (int i = 0; i < size; i++) {
+                LoadedCell loaded = LOADED.poll();
+                if (loaded == null) break;
+                if (loaded.level().getServer() != server || loaded.until() < loaded.level().getGameTime()) continue;
+                if (loaded.level().getChunkSource().getChunkNow(loaded.pos().getX() >> 4, loaded.pos().getZ() >> 4) == null) {
+                    LOADED.add(loaded);
+                    continue;
+                }
+                if (loaded.level().getBlockEntity(loaded.pos()) instanceof BlockEntityEscalatorPart part) {
+                    reconcile(loaded.level(), part);
+                }
+            }
+            for (ServerLevel level : server.getAllLevels()) {
+                Set<UUID> missing = REMOVED.remove(level);
+                if (missing != null) {
+                    for (UUID id : missing) {
+                        try {
+                            removeDamaged(level, id);
+                        } catch (IllegalArgumentException error) {
+                            Main.LOGGER.warn("[FangSu] Could not clear damaged escalator {}", id, error);
+                        }
+                    }
+                }
+                for (ServerPlayer player : level.players()) {
+                    carry(player, id -> {
+                        var entry = EscalatorData.get(level).entry(id);
+                        return entry == null ? null : new Ride(entry.definition(), entry.path());
+                    });
+                }
+            }
+        });
+    }
+
+    static Plan preview(ServerPlayer player, BlockPos target, UUID group, EscalatorDefinition.Settings settings) {
+        ServerLevel level = (ServerLevel) player.getCommandSenderWorld();
+        EscalatorData.Entry previous = null;
+        EscalatorDefinition definition;
+        if (group == null) {
+            List<BlockPos> selected = nodes(player);
+            var start = BlockEscalatorNode.endpoint(level.getBlockState(selected.get(0)), selected.get(0));
+            var end = BlockEscalatorNode.endpoint(level.getBlockState(selected.get(1)), selected.get(1));
+            definition = new EscalatorDefinition(UUID.randomUUID(), 1, start, end, settings, level.getGameTime(), 0);
+        } else {
+            previous = editTarget(player, target, group);
+            definition = previous.definition().withSettings(settings, level.getGameTime());
+        }
+        var path = EscalatorGeometry.plan(definition);
+        var cells = EscalatorCollision.build(settings.style(), path);
+        if (cells.isEmpty()) throw new IllegalArgumentException("volume");
+        return new Plan(level, UUID.randomUUID(), level.getGameTime() + 1200, target, previous, definition, path, cells);
+    }
+
+    static List<BlockPos> conflicts(ServerPlayer player, Plan plan) {
+        ServerLevel level = plan.level();
+        UUID owner = plan.definition().id();
+        Set<BlockPos> reusingNodes = plan.previous() == null ? Set.of(plan.definition().start().pos(), plan.definition().end().pos()) : Set.of();
+        List<BlockPos> conflicts = new ArrayList<>();
+        for (BlockPos pos : touched(plan)) {
+            if (!PlatformPlacementPolicy.accessible(level, player, pos)) throw new IllegalArgumentException("unavailable");
+            Map<UUID, Member> members = members(level, pos);
+            EscalatorCollision.Cell proposed = plan.cells().get(pos);
+            if (proposed == null) continue;
+            boolean overlaps = members.entrySet().stream().anyMatch(e -> !e.getKey().equals(owner) && proposed.intersects(e.getValue().cell()));
+            if (overlaps || !members.containsKey(owner) && members.size() >= BlockEntityEscalatorPart.MAX_OWNERS
+                    || members.isEmpty() && !level.getBlockState(pos).isAir() && !reusingNodes.contains(pos)) {
+                conflicts.add(pos);
+                if (conflicts.size() >= 24) break;
+            }
+        }
+        return List.copyOf(conflicts);
+    }
+
+    static void confirm(ServerPlayer player, Plan plan) {
+        ServerLevel level = (ServerLevel) player.getCommandSenderWorld();
+        if (plan.level() != level || plan.expiry() < level.getGameTime()) throw new IllegalArgumentException("stale");
+        var definition = plan.definition();
+        if (plan.previous() == null) {
+            List<BlockPos> selected = nodes(player);
+            if (!selected.equals(List.of(definition.start().pos(), definition.end().pos()))
+                    || !BlockEscalatorNode.endpoint(level.getBlockState(selected.get(0)), selected.get(0)).equals(definition.start())
+                    || !BlockEscalatorNode.endpoint(level.getBlockState(selected.get(1)), selected.get(1)).equals(definition.end())) {
+                throw new IllegalArgumentException("stale");
+            }
+        } else if (editTarget(player, plan.target(), definition.id()) != plan.previous()) {
+            throw new IllegalArgumentException("stale");
+        }
+        if (!conflicts(player, plan).isEmpty()) throw new IllegalArgumentException("blocked");
+
+        final EscalatorDefinition committed = plan.previous() == null
+                ? new EscalatorDefinition(definition.id(), 1, definition.start(), definition.end(),
+                        definition.settings(), level.getGameTime(), 0)
+                : plan.previous().definition().withSettings(definition.settings(), level.getGameTime());
+        Set<BlockPos> consume = plan.previous() == null ? Set.of(definition.start().pos(), definition.end().pos()) : Set.of();
+        mutate(level, touched(plan), committed.id(), plan.cells(), committed.revision(), consume);
+        Set<Long> cells = new HashSet<>();
+        for (BlockPos pos : plan.cells().keySet()) cells.add(pos.asLong());
+        EscalatorData.get(level).put(committed, cells, plan.path());
+        if (plan.previous() == null) ItemEscalatorConnector.clear(player.getMainHandItem());
+        EscalatorPackets.publish(level, committed);
+    }
+
+    static void remove(ServerPlayer player, BlockPos pos, UUID owner, int revision) {
+        var entry = editTarget(player, pos, owner);
+        if (entry.definition().revision() != revision) throw new IllegalArgumentException("stale");
+        ServerLevel level = (ServerLevel) player.getCommandSenderWorld();
+        Set<BlockPos> cells = new HashSet<>();
+        for (long cell : entry.cells()) {
+            BlockPos target = BlockPos.of(cell);
+            if (!PlatformPlacementPolicy.accessible(level, player, target)) throw new IllegalArgumentException("unavailable");
+            cells.add(target);
+        }
+        mutate(level, cells, owner, Map.of(), revision, Set.of());
+        EscalatorData.get(level).remove(owner);
+        EscalatorPackets.removed(level, owner);
+    }
+
+    public static void brush(ServerPlayer player, BlockPos pos, UUID owner) {
+        try {
+            var entry = target(player, pos, owner, false);
+            var motion = entry.definition().settings().motion().next();
+            setMotion(player, entry, motion);
+            player.displayClientMessage(ComponentHelper.translatable("ui.fangsu.escalator.motion." + motion.name().toLowerCase(java.util.Locale.ROOT)), true);
+        } catch (IllegalArgumentException error) {
+            player.displayClientMessage(ComponentHelper.translatable("ui.fangsu.escalator.error." + error.getMessage()), true);
+        }
+    }
+
+    static void editMotion(ServerPlayer player, BlockPos pos, UUID owner, int revision, EscalatorDefinition.Motion motion) {
+        var entry = editTarget(player, pos, owner);
+        if (entry.definition().revision() != revision) throw new IllegalArgumentException("stale");
+        setMotion(player, entry, motion);
+    }
+
+    private static void setMotion(ServerPlayer player, EscalatorData.Entry entry, EscalatorDefinition.Motion motion) {
+        ServerLevel level = (ServerLevel) player.getCommandSenderWorld();
+        var settings = entry.definition().settings();
+        if (settings.motion() == motion) return;
+        var changed = entry.definition().withSettings(
+                new EscalatorDefinition.Settings(settings.style(), settings.first(), settings.last(), motion), level.getGameTime());
+        EscalatorData.get(level).put(changed, entry.cells(), entry.path());
+        EscalatorPackets.publish(level, changed);
+    }
+
+    static List<BlockPos> nodes(ServerPlayer player) {
+        ServerLevel level = (ServerLevel) player.getCommandSenderWorld();
+        List<BlockPos> nodes = ItemEscalatorConnector.selected(level, player.getMainHandItem());
+        if (nodes.size() != 2 || nodes.get(0).equals(nodes.get(1))) throw new IllegalArgumentException("nodes");
+        if (!close(player, nodes.get(0), 8) && !close(player, nodes.get(1), 8)) throw new IllegalArgumentException("reach");
+        for (BlockPos pos : nodes) {
+            if (!PlatformPlacementPolicy.accessible(level, player, pos)) throw new IllegalArgumentException("unavailable");
+            if (!(level.getBlockState(pos).getBlock() instanceof BlockEscalatorNode)) throw new IllegalArgumentException("nodes");
+        }
+        return nodes;
+    }
+
+    static EscalatorData.Entry editTarget(ServerPlayer player, BlockPos pos, UUID owner) {
+        return target(player, pos, owner, true);
+    }
+
+    private static EscalatorData.Entry target(ServerPlayer player, BlockPos pos, UUID owner, boolean wrench) {
+        ServerLevel level = (ServerLevel) player.getCommandSenderWorld();
+        if (wrench && !player.getMainHandItem().is(ModItems.ITEM_WRENCH.get())) throw new IllegalArgumentException("tool");
+        if (!close(player, pos, 8) || !PlatformPlacementPolicy.accessible(level, player, pos)) throw new IllegalArgumentException("reach");
+        if (!members(level, pos).containsKey(owner)) throw new IllegalArgumentException("stale");
+        var entry = EscalatorData.get(level).entry(owner);
+        if (entry == null || !entry.cells().contains(pos.asLong())) throw new IllegalArgumentException("stale");
+        return entry;
+    }
+
+    static boolean close(ServerPlayer player, BlockPos pos, double range) {
+        return player.getEyePosition().distanceToSqr(Vec3.atCenterOf(pos)) <= range * range;
+    }
+
+    private static Set<BlockPos> touched(Plan plan) {
+        Set<BlockPos> touched = new HashSet<>(plan.cells().keySet());
+        if (plan.previous() != null) {
+            for (long packed : plan.previous().cells()) touched.add(BlockPos.of(packed));
+        } else {
+            touched.add(plan.definition().start().pos());
+            touched.add(plan.definition().end().pos());
+        }
+        return touched;
+    }
+
+    private static Map<UUID, Member> members(Level level, BlockPos pos) {
+        return level.getBlockEntity(pos) instanceof BlockEntityEscalatorPart part ? part.members() : Map.of();
+    }
+
+    private static void mutate(ServerLevel level, Set<BlockPos> occupied, UUID owner,
+                               Map<BlockPos, EscalatorCollision.Cell> newCells, int revision, Set<BlockPos> consume) {
+        Map<BlockPos, Snapshot> saved = new LinkedHashMap<>();
+        changing = true;
+        try {
+            for (BlockPos pos : occupied) {
+                BlockState state = level.getBlockState(pos);
+                Map<UUID, Member> before = members(level, pos);
+                saved.put(pos, new Snapshot(state, before));
+                Map<UUID, Member> after = new HashMap<>(before);
+                after.remove(owner);
+                var cell = newCells.get(pos);
+                if (cell != null) after.put(owner, new Member(revision, cell));
+                if (!after.isEmpty()) {
+                    writeCell(level, pos, after);
+                } else if (state.is(ModBlocks.BLOCK_ESCALATOR_PART.get()) || consume.contains(pos) && state.is(ModBlocks.BLOCK_ESCALATOR_NODE.get())) {
+                    if (!level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3)) throw new IllegalStateException("could not clear escalator cell");
+                }
+            }
+        } catch (RuntimeException error) {
+            for (var entry : saved.entrySet()) {
+                BlockPos pos = entry.getKey();
+                Snapshot snapshot = entry.getValue();
+                try {
+                    if (snapshot.state().is(ModBlocks.BLOCK_ESCALATOR_PART.get())) writeCell(level, pos, snapshot.members());
+                    else level.setBlock(pos, snapshot.state(), 3);
+                } catch (RuntimeException restoreError) {
+                    error.addSuppressed(restoreError);
+                }
+            }
+            Main.LOGGER.error("[FangSu] Escalator placement rolled back", error);
+            throw new IllegalArgumentException("placement");
+        } finally {
+            changing = false;
+        }
+    }
+
+    private static void writeCell(ServerLevel level, BlockPos pos, Map<UUID, Member> data) {
+        if (!level.getBlockState(pos).is(ModBlocks.BLOCK_ESCALATOR_PART.get())
+                && !level.setBlock(pos, ModBlocks.BLOCK_ESCALATOR_PART.get().defaultBlockState(), 3)) {
+            throw new IllegalStateException("could not set escalator cell");
+        }
+        if (!(level.getBlockEntity(pos) instanceof BlockEntityEscalatorPart cell)) {
+            throw new IllegalStateException("missing escalator block entity");
+        }
+        cell.configure(data);
+    }
+
+    public static void partRemoved(ServerLevel level, BlockEntityEscalatorPart part) {
+        if (!changing && !part.members().isEmpty()) {
+            REMOVED.computeIfAbsent(level, unused -> new HashSet<>()).addAll(part.members().keySet());
+        }
+    }
+
+    private static void removeDamaged(ServerLevel level, UUID id) {
+        EscalatorData data = EscalatorData.get(level);
+        var entry = data.entry(id);
+        if (entry == null) return;
+        Set<BlockPos> loaded = new HashSet<>();
+        for (long packed : entry.cells()) {
+            var pos = BlockPos.of(packed);
+            if (level.hasChunkAt(pos) && members(level, pos).containsKey(id)) loaded.add(pos);
+        }
+        mutate(level, loaded, id, Map.of(), entry.definition().revision(), Set.of());
+        data.remove(id);
+        EscalatorPackets.removed(level, id);
+    }
+
+    public static void partLoaded(ServerLevel level, BlockPos pos) {
+        if (!changing) LOADED.add(new LoadedCell(level, pos.immutable(), level.getGameTime() + 200));
+    }
+
+    public static void reconcile(ServerLevel level, BlockEntityEscalatorPart part) {
+        if (changing || part.isRemoved()) return;
+        Map<UUID, Member> valid = new HashMap<>(part.members());
+        EscalatorData data = EscalatorData.get(level);
+        boolean changed = valid.keySet().removeIf(id -> {
+            var entry = data.entry(id);
+            return entry == null || !entry.cells().contains(part.getBlockPos().asLong());
+        });
+        if (!changed) return;
+        if (!valid.isEmpty()) part.configure(valid);
+        else {
+            changing = true;
+            try {
+                level.setBlock(part.getBlockPos(), Blocks.AIR.defaultBlockState(), 3);
+            } finally {
+                changing = false;
+            }
+        }
+    }
+
+    public static void carry(Player player, Function<UUID, Ride> lookup) {
+        //#if MC_VERSION >= 12000
+        boolean grounded = player.onGround();
+        //#else
+        //$$ boolean grounded = player.isOnGround();
+        //#endif
+        if (!grounded || player.isSpectator() || player.isPassenger() || player.getAbilities().flying) return;
+        Vec3 feet = player.position();
+        BlockPos under = new BlockPos((int) Math.floor(feet.x), (int) Math.floor(feet.y - 0.0625), (int) Math.floor(feet.z));
+        Level level = player.getCommandSenderWorld();
+        if (!(level.getBlockEntity(under) instanceof BlockEntityEscalatorPart cell)) return;
+        UUID owner = cell.support(feet);
+        if (owner == null) return;
+        Ride ride = lookup.apply(owner);
+        if (ride == null) return;
+        var settings = ride.definition().settings();
+        if (settings.motion() == EscalatorDefinition.Motion.STOPPED) return;
+        double d = ride.path().closest(feet);
+        var frame = ride.path().sample(d);
+        Vec3 relative = feet.subtract(frame.center());
+        if (Math.abs(relative.y) > 0.25 || Math.abs(relative.dot(frame.right())) > settings.style().width() / 2) return;
+        double next = d + settings.motion().sign * settings.style().speed() / 20;
+        Vec3 step = ride.path().sample(next).center().subtract(frame.center());
+        if (step.horizontalDistanceSqr() > 1e-8) {
+            Vec3 horizontal = new Vec3(step.x, 0, step.z);
+            player.move(net.minecraft.world.entity.MoverType.SELF, horizontal);
+        }
+    }
+}

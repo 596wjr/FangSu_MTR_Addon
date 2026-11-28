@@ -1,0 +1,87 @@
+package com.fangsu.blocks;
+
+import com.fangsu.blockEntities.BlockEntityEscalatorPart;
+import com.fangsu.escalator.EscalatorManager;
+import com.fangsu.escalator.EscalatorPackets;
+import com.fangsu.items.ModItems;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.PushReaction;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
+
+public final class BlockEscalatorPart extends Block implements EntityBlock {
+    public BlockEscalatorPart() {
+        super(BlockBehaviour.Properties.of(
+                //#if MC_VERSION < 12000
+                //$$ net.minecraft.world.level.material.Material.METAL
+                //#endif
+        ).strength(-1, 3_600_000).noLootTable().noOcclusion().dynamicShape()
+                .isSuffocating((state, level, pos) -> false).isViewBlocking((state, level, pos) -> false)
+                //#if MC_VERSION >= 12000
+                .pushReaction(PushReaction.BLOCK)
+                //#endif
+        );
+    }
+
+    //#if MC_VERSION < 12000
+    //$$ @Override public PushReaction getPistonPushReaction(BlockState state) { return PushReaction.BLOCK; }
+    //#endif
+
+    @Override public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+        return new BlockEntityEscalatorPart(pos, state);
+    }
+
+    @Override public RenderShape getRenderShape(BlockState state) { return RenderShape.INVISIBLE; }
+
+    @Override public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+        return level.getBlockEntity(pos) instanceof BlockEntityEscalatorPart part ? part.shape() : Shapes.empty();
+    }
+
+    @Override public VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+        return getShape(state, level, pos, context);
+    }
+
+    @Override public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player,
+                                            InteractionHand hand, BlockHitResult hit) {
+        if (hand != InteractionHand.MAIN_HAND || player.isSpectator()) return InteractionResult.PASS;
+        ItemStack held = player.getItemInHand(hand);
+        boolean wrench = held.is(ModItems.ITEM_WRENCH.get());
+        if (!wrench && !isBrush(held)) return InteractionResult.PASS;
+        if (player instanceof ServerPlayer actor && level.getBlockEntity(pos) instanceof BlockEntityEscalatorPart part) {
+            var owner = part.hit(player.getEyePosition(), hit.getLocation().add(player.getLookAngle().scale(0.03125)));
+            if (owner != null) {
+                if (wrench) EscalatorPackets.openEdit(actor, pos, owner);
+                else EscalatorManager.brush(actor, pos, owner);
+            }
+        }
+        return InteractionResult.sidedSuccess(level.isClientSide);
+    }
+
+    private static boolean isBrush(ItemStack stack) {
+        return stack.is(mtr.Items.BRUSH.get());
+    }
+
+    @Override public void onRemove(BlockState state, Level level, BlockPos pos, BlockState next, boolean moving) {
+        if (state.getBlock() != next.getBlock() && level instanceof ServerLevel server
+                && level.getBlockEntity(pos) instanceof BlockEntityEscalatorPart part) {
+            EscalatorManager.partRemoved(server, part);
+        }
+        super.onRemove(state, level, pos, next, moving);
+    }
+}

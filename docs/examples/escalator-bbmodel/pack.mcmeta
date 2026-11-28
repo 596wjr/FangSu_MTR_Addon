@@ -1,0 +1,10 @@
+{
+  "pack": {
+    "pack_format": 15,
+    "supported_formats": [
+      8,
+      22
+    ],
+    "description": "FangSu escalator BBModel example"
+  }
+}

@@ -55,6 +55,7 @@ public class LevelRendererMixin {
     @Inject(method = "renderLevel", at = @At(value = "CONSTANT", args = "stringValue=destroyProgress", ordinal = 0))
     private void afterBlockEntities(PoseStack poseStack, float f, long l, boolean bl, Camera camera, GameRenderer gameRenderer, LightTexture lightTexture, Matrix4f matrix4f, CallbackInfo ci) {
         Minecraft.getInstance().level.getProfiler().popPush("FangSuBlockEntities");
+        com.fangsu.escalator.client.EscalatorRenderer.render(poseStack, camera, f, renderBuffers.bufferSource());
         BufferSourceProxy vertexConsumersProxy = new BufferSourceProxy(renderBuffers.bufferSource());
         MainClient.drawScheduler.commit(vertexConsumersProxy, MainClient.drawContext);
         // 节点线框与标记圆盘：顶点是世界坐标，必须在本注入点（世界系 pose，含相机变换）绘制；
