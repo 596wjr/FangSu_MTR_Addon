@@ -9,6 +9,7 @@ import com.fangsu.drawing.sign.SignItem;
 import com.fangsu.ui.RouteSelectInfo;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
 
 import java.util.List;
 import java.util.Map;
@@ -16,6 +17,8 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 public final class ClientHooks {
+    public static java.util.function.BiConsumer<net.minecraft.world.InteractionHand, ItemStack> OPEN_SERVICE_RAIL_TOOL
+            = (hand, stack) -> {};
 
     public static Consumer<FunctionalObjBlockEntity> OPEN_OBJ_BLOCK_CONFIG_SCREEN
             = blockEntity -> {

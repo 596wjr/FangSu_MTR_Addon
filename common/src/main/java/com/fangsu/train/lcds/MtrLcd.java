@@ -2,6 +2,7 @@ package com.fangsu.train.lcds;
 
 import com.fangsu.mtr.ColorNameTuple;
 import com.fangsu.mtr.DrawableRoute;
+import com.fangsu.mtr.RouteStopStatus;
 import com.fangsu.scripting.G2dTextHelper;
 import com.fangsu.scripting.TextUtil;
 import com.fangsu.train.DoorOpenRecord;
@@ -121,7 +122,7 @@ public class MtrLcd extends LcdBase {
 
     private static DrawableRoute.DrawableRouteStation findHighlightedStation(List<DrawableRoute.DrawableRouteStation> stations) {
         for (DrawableRoute.DrawableRouteStation station : stations) {
-            if (station.passingStatus == 2) return station;
+            if (station.passingStatus == 2 && station.stopStatus == RouteStopStatus.NORMAL) return station;
         }
         return null;
     }
@@ -203,7 +204,7 @@ public class MtrLcd extends LcdBase {
             g.fillRect(currentX - (isReverse ? 0 : distant) - 1, centralY - lineSize / 2, distant + 2, lineSize);
 
             //draw arrow
-            if (station.passingStatus == 2) {
+            if (station.passingStatus == 2 && station.stopStatus == RouteStopStatus.NORMAL) {
                 int arrowPos = currentX + (isReverse ? distant / 2 : -distant / 2);
                 int arrowSize = lineSize / 2;
 
@@ -240,7 +241,8 @@ public class MtrLcd extends LcdBase {
             final int leftRoom = Math.min(distant / 2, currentX - x);
             final int rightRoom = Math.min(distant / 2, x + w - currentX);
             final int centeredWidth = Math.max(1, 2 * (Math.min(leftRoom, rightRoom) - labelMargin));
-            final boolean showTransfers = !station.transInfo.isEmpty() && !hasPassed;
+            final boolean stops = station.stopStatus == RouteStopStatus.NORMAL;
+            final boolean showTransfers = stops && !station.transInfo.isEmpty() && !hasPassed;
             if (showTransfers) {
                 if (station.transInfo.size() == 1) {
                     var thisTrans = station.transInfo.get(0);
@@ -270,13 +272,13 @@ public class MtrLcd extends LcdBase {
                     g.fillRoundRect(currentX - lineSize / 2, centralY - lineSize / 2 - stationHeight, lineSize, stationHeight + lineSize, stationSize, stationSize);
                 }
             }
-            if (!showTransfers || station.transInfo.size() == 1) {
+            if (stops && (!showTransfers || station.transInfo.size() == 1)) {
                 g.setColor(hasPassed || !isInRoute ? passedColor : routeColor);
                 g.fillOval(currentX - stationSize / 2, centralY - stationSize / 2, stationSize, stationSize);
                 g.setColor(station.passingStatus == 2 ? blinkState ? blinkColor : Color.WHITE : Color.WHITE);
                 g.fillOval(currentX - lineSize / 2, centralY - lineSize / 2, lineSize, lineSize);
             }
-            g.setColor(hasPassed || !isInRoute ? passedColor : Color.BLACK);
+            g.setColor(hasPassed || !isInRoute || !stops ? passedColor : Color.BLACK);
             G2dTextHelper.drawStrMultiLinesWithStretch(g, cjkFont, nonCjkFont, currentX,
                     (int) (centralY + lineSize * 4.5), lineSize * 2, centeredWidth, 1, 1,
                     station.stationName.split("\\|"));
