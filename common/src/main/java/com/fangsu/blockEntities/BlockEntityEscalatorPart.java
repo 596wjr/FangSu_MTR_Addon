@@ -26,7 +26,7 @@ import java.util.UUID;
 
 public final class BlockEntityEscalatorPart extends BlockEntity {
     public static final int MAX_OWNERS = 4;
-    public record Member(int revision, EscalatorCollision.Cell cell) { }
+    public record Member(int revision, EscalatorCollision.Cell cell, boolean treadOnly) { }
     public record Finish(UUID owner, BlockState material, boolean paid) { }
 
     private Map<UUID, Member> members = Map.of();
@@ -45,7 +45,8 @@ public final class BlockEntityEscalatorPart extends BlockEntity {
 
     public EscalatorCollision.Cell underside(UUID owner) {
         Member member = members.get(owner);
-        return member == null ? null : member.cell().underside(members.values().stream().map(Member::cell).toList());
+        return member == null || member.treadOnly() ? null
+                : member.cell().underside(members.values().stream().map(Member::cell).toList());
     }
 
     public UUID hit(Vec3 from, Vec3 to) {
@@ -150,6 +151,7 @@ public final class BlockEntityEscalatorPart extends BlockEntity {
             CompoundTag entry = new CompoundTag();
             entry.putUUID("id", id);
             entry.putInt("revision", member.revision());
+            if (member.treadOnly()) entry.putBoolean("treadOnly", true);
             member.cell().write(entry);
             cells.add(entry);
         });
@@ -170,7 +172,7 @@ public final class BlockEntityEscalatorPart extends BlockEntity {
                 CompoundTag entry = cells.getCompound(i);
                 try {
                     loaded.put(entry.getUUID("id"), new Member(entry.getInt("revision"),
-                            EscalatorCollision.Cell.read(entry)));
+                            EscalatorCollision.Cell.read(entry), entry.getBoolean("treadOnly")));
                 } catch (RuntimeException error) {
                     Main.LOGGER.warn("[FangSu] Invalid escalator part at {}", worldPosition, error);
                 }

@@ -178,11 +178,15 @@ public final class EscalatorCollision {
         Raster raster = new Raster();
         for (var entry : style.parts().entrySet()) {
             Part part = entry.getKey();
+            boolean end = part == Part.START || part == Part.END;
+            if (style.treadOnly() && (part == Part.BODY || part == Part.HANDRAIL)) continue;
             if (part == Part.RAMP && !path.isRamp()
                     || part == Part.STEP && path.isRamp() && style.parts().containsKey(Part.RAMP)) continue;
             var module = entry.getValue();
-            for (var box : module.boxes()) {
-                if (part == Part.START || part == Part.END) {
+            for (var configured : module.boxes()) {
+                if (style.treadOnly() && end && configured.maxY() != 0) continue;
+                var box = style.treadOnly() ? treadSurface(configured) : configured;
+                if (end) {
                     double base = part == Part.START ? 0 : path.length();
                     if (style.integratedEnds()) raster.sample(path, base, path.length(), box, false);
                     else raster.fixed(path.sample(base), box);
@@ -198,6 +202,11 @@ public final class EscalatorCollision {
         Map<BitSet, Cell> shared = new HashMap<>();
         raster.cells.forEach((pos, bits) -> cells.put(pos, shared.computeIfAbsent(bits, Cell::new)));
         return Map.copyOf(cells);
+    }
+
+    private static EscalatorDefinition.Box treadSurface(EscalatorDefinition.Box box) {
+        double bottom = Math.max(box.minY(), box.maxY() - EscalatorDefinition.LANDING_PLATE_THICKNESS);
+        return new EscalatorDefinition.Box(box.minX(), bottom, box.minZ(), box.maxX(), box.maxY(), box.maxZ());
     }
 
     private static int index(int x, int y, int z) { return (y * GRID + z) * GRID + x; }

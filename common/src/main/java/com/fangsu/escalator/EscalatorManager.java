@@ -233,7 +233,8 @@ public final class EscalatorManager {
                 : new EscalatorDefinition(definition.id(), definition.revision(), definition.start(), definition.end(),
                         definition.settings(), level.getGameTime(), plan.previous().definition().phase(level.getGameTime()));
         Set<BlockPos> consume = plan.previous() == null ? Set.of(definition.start().pos(), definition.end().pos()) : Set.of();
-        mutate(level, placement.occupied(), committed.id(), plan.cells(), committed.revision(), consume, placement.displaced());
+        mutate(level, placement.occupied(), committed.id(), plan.cells(), committed.revision(),
+                committed.settings().style().treadOnly(), consume, placement.displaced());
         for (UUID id : placement.displaced()) {
             EscalatorData.get(level).remove(id);
             EscalatorPackets.removed(level, id);
@@ -258,7 +259,7 @@ public final class EscalatorManager {
             if (!PlatformPlacementPolicy.accessible(level, player, target)) throw new IllegalArgumentException("unavailable");
             cells.add(target);
         }
-        mutate(level, cells, owner, Map.of(), revision, Set.of(), Set.of());
+        mutate(level, cells, owner, Map.of(), revision, false, Set.of(), Set.of());
         EscalatorData.get(level).remove(owner);
         EscalatorPackets.removed(level, owner);
     }
@@ -344,7 +345,8 @@ public final class EscalatorManager {
     }
 
     private static void mutate(ServerLevel level, Set<BlockPos> occupied, UUID owner,
-                               Map<BlockPos, EscalatorCollision.Cell> newCells, int revision, Set<BlockPos> consume, Set<UUID> displaced) {
+                               Map<BlockPos, EscalatorCollision.Cell> newCells, int revision, boolean treadOnly,
+                               Set<BlockPos> consume, Set<UUID> displaced) {
         Map<BlockPos, Snapshot> saved = new LinkedHashMap<>();
         changing = true;
         try {
@@ -359,13 +361,17 @@ public final class EscalatorManager {
                 after.remove(owner);
                 displaced.forEach(after::remove);
                 var cell = newCells.get(pos);
-                if (cell != null) after.put(owner, new Member(revision, cell));
+                if (cell != null) after.put(owner, new Member(revision, cell, treadOnly));
                 if (!after.isEmpty()) {
                     // 原方块实体已保存；覆盖容器时避免在回滚前生成掉落物。
                     if (!part && level.getBlockEntity(pos) != null) level.removeBlockEntity(pos);
                     writeCell(level, pos, after, finish);
                 } else if (state.is(ModBlocks.BLOCK_ESCALATOR_PART.get()) || consume.contains(pos) && state.is(ModBlocks.BLOCK_ESCALATOR_NODE.get())) {
-                    if (!level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3)) throw new IllegalStateException("could not clear escalator cell");
+                    // An old lining in a released casing cell can now stand as an ordinary block.
+                    var replacement = treadOnly && finish != null && finish.owner().equals(owner)
+                            && level.isUnobstructed(null, net.minecraft.world.phys.shapes.Shapes.block().move(pos.getX(), pos.getY(), pos.getZ()))
+                            ? finish.material() : Blocks.AIR.defaultBlockState();
+                    if (!level.setBlock(pos, replacement, 3)) throw new IllegalStateException("could not clear escalator cell");
                 }
             }
         } catch (RuntimeException error) {
@@ -416,7 +422,7 @@ public final class EscalatorManager {
             var pos = BlockPos.of(packed);
             if (level.hasChunkAt(pos) && members(level, pos).containsKey(id)) loaded.add(pos);
         }
-        mutate(level, loaded, id, Map.of(), entry.definition().revision(), Set.of(), Set.of());
+        mutate(level, loaded, id, Map.of(), entry.definition().revision(), false, Set.of(), Set.of());
         data.remove(id);
         EscalatorPackets.removed(level, id);
     }

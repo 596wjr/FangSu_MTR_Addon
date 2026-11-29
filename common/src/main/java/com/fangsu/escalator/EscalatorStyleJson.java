@@ -50,6 +50,7 @@ public final class EscalatorStyleJson {
                 json.has("integratedEnds") && json.get("integratedEnds").getAsBoolean(),
                 json.has("flipV") && json.get("flipV").getAsBoolean(),
                 json.has("verticalSections") && json.get("verticalSections").getAsBoolean(),
+                json.has("treadOnly") ? json.get("treadOnly").getAsBoolean() : Style.isStationModel(model),
                 json.has("landingHeight") ? json.get("landingHeight").getAsDouble() : 0.125, parts);
     }
 

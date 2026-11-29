@@ -121,7 +121,7 @@ public record EscalatorDefinition(UUID id, int revision, Endpoint start, Endpoin
 
     public record Style(ResourceLocation id, ResourceLocation model, String name, double width, double offset,
                         double speed, boolean integratedEnds, boolean flipV, boolean verticalSections,
-                        double landingHeight, Map<Part, Module> parts) {
+                        boolean treadOnly, double landingHeight, Map<Part, Module> parts) {
         public Style {
             if (name.isBlank() || name.length() > 128 || id.toString().length() > 128
                     || model.toString().length() > 192
@@ -158,8 +158,11 @@ public record EscalatorDefinition(UUID id, int revision, Endpoint start, Endpoin
         public double lastEndLength() { return integratedEnds ? parts.get(Part.END).length() : 0; }
 
         public boolean hasStationFloor() {
-            return integratedEnds && model.getNamespace().equals("fangsu")
-                    && (model.getPath().equals("escalator/escalator_2_station.bbmodel")
+            return integratedEnds && isStationModel(model);
+        }
+
+        static boolean isStationModel(ResourceLocation model) {
+            return model.getNamespace().equals("fangsu") && (model.getPath().equals("escalator/escalator_2_station.bbmodel")
                     || model.getPath().equals("escalator/escalator_1_5_station.bbmodel"));
         }
 
@@ -174,6 +177,7 @@ public record EscalatorDefinition(UUID id, int revision, Endpoint start, Endpoin
             tag.putBoolean("integratedEnds", integratedEnds);
             tag.putBoolean("flipV", flipV);
             tag.putBoolean("verticalSections", verticalSections);
+            tag.putBoolean("treadOnly", treadOnly);
             tag.putDouble("landingHeight", landingHeight);
             CompoundTag modules = new CompoundTag();
             parts.forEach((key, part) -> modules.put(key.name(), part.write()));
@@ -192,6 +196,7 @@ public record EscalatorDefinition(UUID id, int revision, Endpoint start, Endpoin
                     tag.getString("name"), tag.getDouble("width"), tag.getDouble("offset"),
                     tag.getDouble("speed"), tag.getBoolean("integratedEnds"),
                     tag.getBoolean("flipV"), tag.getBoolean("verticalSections"),
+                    tag.contains("treadOnly", Tag.TAG_BYTE) ? tag.getBoolean("treadOnly") : isStationModel(model),
                     tag.contains("landingHeight", Tag.TAG_DOUBLE) ? tag.getDouble("landingHeight") : 0.125, parts);
         }
     }

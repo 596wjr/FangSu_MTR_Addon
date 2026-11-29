@@ -328,7 +328,8 @@
       "integratedEnds": true,
       "flipV": true,
       "verticalSections": true,
-      "landingHeight": 0.01
+      "landingHeight": 0.01,
+      "treadOnly": true
     },
     {
       "id": "fangsu:escalator_2_metal",
@@ -658,7 +659,8 @@
       "integratedEnds": true,
       "flipV": true,
       "verticalSections": true,
-      "landingHeight": 0.01
+      "landingHeight": 0.01,
+      "treadOnly": true
     },
     {
       "id": "fangsu:escalator_1_5_glass_left",
@@ -988,7 +990,8 @@
       "integratedEnds": true,
       "flipV": true,
       "verticalSections": true,
-      "landingHeight": 0.01
+      "landingHeight": 0.01,
+      "treadOnly": true
     },
     {
       "id": "fangsu:escalator_1_5_glass_right",
@@ -1318,7 +1321,8 @@
       "integratedEnds": true,
       "flipV": true,
       "verticalSections": true,
-      "landingHeight": 0.01
+      "landingHeight": 0.01,
+      "treadOnly": true
     },
     {
       "id": "fangsu:escalator_1_5_metal_left",
@@ -1648,7 +1652,8 @@
       "integratedEnds": true,
       "flipV": true,
       "verticalSections": true,
-      "landingHeight": 0.01
+      "landingHeight": 0.01,
+      "treadOnly": true
     },
     {
       "id": "fangsu:escalator_1_5_metal_right",
@@ -1978,7 +1983,8 @@
       "integratedEnds": true,
       "flipV": true,
       "verticalSections": true,
-      "landingHeight": 0.01
+      "landingHeight": 0.01,
+      "treadOnly": true
     }
   ]
 }
