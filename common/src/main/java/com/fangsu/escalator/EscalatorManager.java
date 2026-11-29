@@ -3,6 +3,7 @@ package com.fangsu.escalator;
 import com.fangsu.Main;
 import com.fangsu.blockEntities.BlockEntityEscalatorPart;
 import com.fangsu.blockEntities.BlockEntityEscalatorPart.Member;
+import com.fangsu.blockEntities.BlockEntityEscalatorPart.Finish;
 import com.fangsu.blocks.BlockEscalatorNode;
 import com.fangsu.blocks.ModBlocks;
 import com.fangsu.items.ItemEscalatorConnector;
@@ -42,13 +43,25 @@ public final class EscalatorManager {
 
     private record LoadedCell(ServerLevel level, BlockPos pos, long until) { }
 
+    record Planning(ServerLevel level, long tick, BlockPos target, EscalatorData.Entry previous,
+                    EscalatorDefinition definition) {
+        Plan solve() {
+            var path = EscalatorGeometry.plan(definition);
+            var cells = EscalatorCollision.build(definition.settings().style(), path);
+            if (cells.isEmpty()) throw new IllegalArgumentException("volume");
+            cells.values().forEach(EscalatorCollision.Cell::supportBoxes);
+            return new Plan(level, UUID.randomUUID(), tick + 1200, target, previous, definition, path, cells);
+        }
+    }
+
     record Plan(ServerLevel level, UUID token, long expiry, BlockPos target,
                 EscalatorData.Entry previous, EscalatorDefinition definition,
                 EscalatorGeometry.Path path, Map<BlockPos, EscalatorCollision.Cell> cells) { }
 
     record Placement(Set<BlockPos> occupied, List<BlockPos> highlights, Set<UUID> displaced, int conflicts) { }
-    private record Snapshot(BlockState state, Map<UUID, Member> members, CompoundTag original) { }
+    private record Snapshot(BlockState state, Map<UUID, Member> members, Finish finish, CompoundTag original) { }
     public record Ride(EscalatorDefinition definition, EscalatorGeometry.Path path) { }
+    public record RideHeight(UUID id, double surface) { }
 
     private EscalatorManager() { }
 
@@ -78,17 +91,11 @@ public final class EscalatorManager {
                         }
                     }
                 }
-                for (ServerPlayer player : level.players()) {
-                    carry(player, id -> {
-                        var entry = EscalatorData.get(level).entry(id);
-                        return entry == null ? null : new Ride(entry.definition(), entry.path());
-                    });
-                }
             }
         });
     }
 
-    static Plan preview(ServerPlayer player, BlockPos target, UUID group, EscalatorDefinition.Settings settings) {
+    static Planning prepare(ServerPlayer player, BlockPos target, UUID group, EscalatorDefinition.Settings settings) {
         ServerLevel level = (ServerLevel) player.getCommandSenderWorld();
         EscalatorData.Entry previous = null;
         EscalatorDefinition definition;
@@ -101,10 +108,7 @@ public final class EscalatorManager {
             previous = editTarget(player, target, group);
             definition = previous.definition().withSettings(settings, level.getGameTime());
         }
-        var path = EscalatorGeometry.plan(definition);
-        var cells = EscalatorCollision.build(settings.style(), path);
-        if (cells.isEmpty()) throw new IllegalArgumentException("volume");
-        return new Plan(level, UUID.randomUUID(), level.getGameTime() + 1200, target, previous, definition, path, cells);
+        return new Planning(level, level.getGameTime(), target, previous, definition);
     }
 
     static Placement placement(ServerPlayer player, Plan plan) {
@@ -260,6 +264,14 @@ public final class EscalatorManager {
         return player.getEyePosition().distanceToSqr(Vec3.atCenterOf(pos)) <= range * range;
     }
 
+    public static boolean isHousing(ServerLevel level, UUID owner, Vec3 hit) {
+        var entry = EscalatorData.get(level).entry(owner);
+        if (entry == null) return false;
+        var path = entry.path();
+        var frame = path.sample(path.closestHorizontal(hit));
+        return hit.y < frame.center().y - 0.10;
+    }
+
     private static Set<BlockPos> touched(Plan plan) {
         Set<BlockPos> touched = new HashSet<>(plan.cells().keySet());
         if (plan.previous() != null) {
@@ -285,7 +297,8 @@ public final class EscalatorManager {
                 Map<UUID, Member> before = members(level, pos);
                 boolean part = state.is(ModBlocks.BLOCK_ESCALATOR_PART.get());
                 CompoundTag original = part ? null : PlatformBlockSnapshot.capture(level, pos);
-                saved.put(pos, new Snapshot(state, before, original));
+                Finish finish = level.getBlockEntity(pos) instanceof BlockEntityEscalatorPart cell ? cell.finish() : null;
+                saved.put(pos, new Snapshot(state, before, finish, original));
                 Map<UUID, Member> after = new HashMap<>(before);
                 after.remove(owner);
                 displaced.forEach(after::remove);
@@ -294,7 +307,7 @@ public final class EscalatorManager {
                 if (!after.isEmpty()) {
                     // 原方块实体已保存；覆盖容器时避免在回滚前生成掉落物。
                     if (!part && level.getBlockEntity(pos) != null) level.removeBlockEntity(pos);
-                    writeCell(level, pos, after);
+                    writeCell(level, pos, after, finish);
                 } else if (state.is(ModBlocks.BLOCK_ESCALATOR_PART.get()) || consume.contains(pos) && state.is(ModBlocks.BLOCK_ESCALATOR_NODE.get())) {
                     if (!level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3)) throw new IllegalStateException("could not clear escalator cell");
                 }
@@ -304,7 +317,9 @@ public final class EscalatorManager {
                 BlockPos pos = entry.getKey();
                 Snapshot snapshot = entry.getValue();
                 try {
-                    if (snapshot.state().is(ModBlocks.BLOCK_ESCALATOR_PART.get())) writeCell(level, pos, snapshot.members());
+                    if (snapshot.state().is(ModBlocks.BLOCK_ESCALATOR_PART.get())) {
+                        writeCell(level, pos, snapshot.members(), snapshot.finish());
+                    }
                     else if (!PlatformBlockSnapshot.restore(level, pos, snapshot.original())) {
                         throw new IllegalStateException("could not restore " + pos);
                     }
@@ -319,7 +334,7 @@ public final class EscalatorManager {
         }
     }
 
-    private static void writeCell(ServerLevel level, BlockPos pos, Map<UUID, Member> data) {
+    private static void writeCell(ServerLevel level, BlockPos pos, Map<UUID, Member> data, Finish finish) {
         if (!level.getBlockState(pos).is(ModBlocks.BLOCK_ESCALATOR_PART.get())
                 && !level.setBlock(pos, ModBlocks.BLOCK_ESCALATOR_PART.get().defaultBlockState(), 3)) {
             throw new IllegalStateException("could not set escalator cell");
@@ -327,7 +342,7 @@ public final class EscalatorManager {
         if (!(level.getBlockEntity(pos) instanceof BlockEntityEscalatorPart cell)) {
             throw new IllegalStateException("missing escalator block entity");
         }
-        cell.configure(data);
+        cell.configure(data, finish);
     }
 
     public static void partRemoved(ServerLevel level, BlockEntityEscalatorPart part) {
@@ -374,14 +389,14 @@ public final class EscalatorManager {
         }
     }
 
-    public static void carry(Player player, Function<UUID, Ride> lookup) {
+    public static RideHeight carry(Player player, Function<UUID, Ride> lookup) {
         //#if MC_VERSION >= 12000
         boolean grounded = player.onGround();
         //#else
         //$$ boolean grounded = player.isOnGround();
         //#endif
         if (player.isSpectator() || player.isPassenger() || player.getAbilities().flying
-                || !grounded && player.getDeltaMovement().y > 0.01) return;
+                || !grounded && player.getDeltaMovement().y > 0.01) return null;
 
         Vec3 feet = player.position();
         AABB body = player.getBoundingBox();
@@ -410,11 +425,17 @@ public final class EscalatorManager {
         for (UUID id : owners) {
             Ride ride = lookup.apply(id);
             if (ride == null) continue;
-            double at = ride.path().closest(feet);
+            double at = ride.path().closestHorizontal(feet);
             var frame = ride.path().sample(at);
             Vec3 relative = feet.subtract(frame.center());
-            if (Math.abs(relative.y) > 0.48
-                    || Math.abs(relative.dot(frame.right())) > ride.definition().settings().style().width() / 2) continue;
+            var style = ride.definition().settings().style();
+            double maxSupportHeight = 0.19 + Math.hypot(body.getXsize(), body.getZsize()) / 2
+                    * Math.tan(Math.toRadians(Math.abs(ride.path().slopeDegrees())));
+            double walkableWidth = style.parts().get(EscalatorDefinition.Part.STEP).boxes().stream()
+                    .filter(box -> box.maxY() == 0).mapToDouble(box -> Math.min(-box.minX(), box.maxX()))
+                    .max().orElse(style.width() / 2);
+            if (relative.y < -0.19 || relative.y > maxSupportHeight
+                    || Math.abs(relative.dot(frame.right())) > walkableWidth) continue;
             double error = relative.lengthSqr();
             if (error < distance || error == distance && id.compareTo(owner) < 0) {
                 support = ride;
@@ -423,15 +444,20 @@ public final class EscalatorManager {
                 d = at;
             }
         }
-        if (support == null) return;
+        if (support == null) return null;
         var settings = support.definition().settings();
-        if (settings.motion() == EscalatorDefinition.Motion.STOPPED) return;
+        if (settings.motion() == EscalatorDefinition.Motion.STOPPED) return null;
         double next = d + settings.motion().sign * settings.style().speed() / 20;
         Vec3 step = support.path().sample(next).center().subtract(support.path().sample(d).center());
         if (step.horizontalDistanceSqr() > 1e-8) {
             // 向下探测接触面，保留原版踏步抬升和下坡贴地判定。
             double down = Math.min(-0.125, step.y - 0.125);
             player.move(net.minecraft.world.entity.MoverType.SELF, new Vec3(step.x, down, step.z));
+            if (player.position().distanceToSqr(feet) > 1e-8) {
+                var path = support.path();
+                return new RideHeight(owner, path.sample(path.closestHorizontal(player.position())).center().y);
+            }
         }
+        return null;
     }
 }

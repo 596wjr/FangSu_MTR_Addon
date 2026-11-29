@@ -35,7 +35,8 @@
     "GameRendererTiltMixin",
     "TrainRendererBaseCameraMixin",
     "PlatformOverlayWorldMixin",
-    "PlatformFrustumAccessor"
+    "PlatformFrustumAccessor",
+    "EscalatorCameraMixin"
   ],
   "mixins": [
     "TrainTrackAccessor",

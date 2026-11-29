@@ -10,6 +10,7 @@ import java.util.List;
 public final class EscalatorGeometry {
     private static final double EPSILON = 1e-7;
     private static final double MAX_SPAN = 128;
+    private static final double MAX_GRADE = Math.tan(Math.toRadians(67.5));
     private static final Vec3 UP = new Vec3(0, 1, 0);
     private static final double[] HANDLES = {1.0 / 6, 1.0 / 8, 1.0 / 5, 1.0 / 4};
 
@@ -30,7 +31,7 @@ public final class EscalatorGeometry {
             if (length < 1e-6) throw new IllegalArgumentException("space");
             double transition = Math.abs(rise) < EPSILON ? 0 : Math.min(2, length / 4);
             double grade = rise / (length - transition);
-            if (Math.abs(grade) > 1 + EPSILON) throw new IllegalArgumentException("steep");
+            if (Math.abs(grade) > MAX_GRADE + EPSILON) throw new IllegalArgumentException("steep");
             return new Profile(length, rise, transition, grade);
         }
 
@@ -59,16 +60,19 @@ public final class EscalatorGeometry {
         private final double[] distances;
         private final double[] seams;
         private final double slopeDegrees;
+        private final boolean verticalSections;
 
-        private Path(Frame[] frames, double[] distances, double[] seams, double slopeDegrees) {
+        private Path(Frame[] frames, double[] distances, double[] seams, double slopeDegrees, boolean verticalSections) {
             this.frames = frames;
             this.distances = distances;
             this.seams = seams;
             this.slopeDegrees = slopeDegrees;
+            this.verticalSections = verticalSections;
         }
 
         public double length() { return distances[distances.length - 1]; }
         public double slopeDegrees() { return slopeDegrees; }
+        public boolean isRamp() { return Math.abs(slopeDegrees) < 22.5 - EPSILON; }
         public double[] seams() { return seams.clone(); }
 
         public Frame sample(double mileage) {
@@ -79,17 +83,30 @@ public final class EscalatorGeometry {
             int start = end - 1;
             double t = (d - distances[start]) / (distances[end] - distances[start]);
             return frame(frames[start].center().lerp(frames[end].center(), t),
-                    frames[start].forward().lerp(frames[end].forward(), t));
+                    frames[start].forward().lerp(frames[end].forward(), t), verticalSections);
         }
 
         public double closest(Vec3 point) {
+            return closest(point, true);
+        }
+
+        public double closestHorizontal(Vec3 point) {
+            return closest(point, false);
+        }
+
+        private double closest(Vec3 point, boolean includeHeight) {
             double best = Double.POSITIVE_INFINITY;
             double distance = 0;
             for (int i = 1; i < frames.length; i++) {
                 Vec3 a = frames[i - 1].center();
-                Vec3 delta = frames[i].center().subtract(a);
-                double t = Mth.clamp(point.subtract(a).dot(delta) / delta.lengthSqr(), 0, 1);
-                double error = point.distanceToSqr(a.add(delta.scale(t)));
+                Vec3 b = frames[i].center();
+                double dx = b.x - a.x, dy = includeHeight ? b.y - a.y : 0, dz = b.z - a.z;
+                double x = point.x - a.x, y = includeHeight ? point.y - a.y : 0, z = point.z - a.z;
+                double t = Mth.clamp((x * dx + y * dy + z * dz) / (dx * dx + dy * dy + dz * dz), 0, 1);
+                x -= t * dx;
+                y -= t * dy;
+                z -= t * dz;
+                double error = x * x + y * y + z * z;
                 if (error < best) {
                     best = error;
                     distance = Mth.lerp(t, distances[i - 1], distances[i]);
@@ -103,8 +120,8 @@ public final class EscalatorGeometry {
         var settings = definition.settings();
         Vec3 forward = definition.start().direction();
         Vec3 finish = definition.end().direction().scale(-1);
-        Vec3 start = anchor(definition.start(), forward, settings.style().offset());
-        Vec3 end = anchor(definition.end(), finish, settings.style().offset());
+        Vec3 start = anchor(definition.start(), forward, settings.style());
+        Vec3 end = anchor(definition.end(), finish, settings.style());
         if (settings.style().integratedEnds()) {
             // 两端从节点所在格的入口边缘接入，方便在相邻格铺独立检修盖板。
             start = start.subtract(forward.scale(0.5 / Math.max(Math.abs(forward.x), Math.abs(forward.z))));
@@ -147,7 +164,7 @@ public final class EscalatorGeometry {
             Planar point = points.get(i);
             double s = point.distance() - settings.first();
             frames[i] = frame(point.point().add(0, start.y + profile.height(s), 0),
-                    point.tangent().add(0, profile.slope(s), 0));
+                    point.tangent().add(0, profile.slope(s), 0), settings.style().verticalSections());
             if (i == 0) continue;
             distances[i] = distances[i - 1] + frames[i - 1].center().distanceTo(frames[i].center());
             double from = points.get(i - 1).distance();
@@ -161,13 +178,13 @@ public final class EscalatorGeometry {
             throw new IllegalArgumentException("space");
         }
         checkSectionClearance(frames, settings.style());
-        return new Path(frames, distances, seams, Math.toDegrees(Math.atan(profile.grade())));
+        return new Path(frames, distances, seams, Math.toDegrees(Math.atan(profile.grade())), settings.style().verticalSections());
     }
 
     private static void checkSectionClearance(Frame[] frames, EscalatorDefinition.Style style) {
         double minY = 0, maxY = 0;
         for (var part : style.parts().entrySet()) {
-            if (part.getKey() == EscalatorDefinition.Part.STEP) continue;
+            if (part.getKey() == EscalatorDefinition.Part.STEP || part.getKey() == EscalatorDefinition.Part.RAMP) continue;
             for (var box : part.getValue().boxes()) {
                 minY = Math.min(minY, box.minY());
                 maxY = Math.max(maxY, box.maxY());
@@ -190,10 +207,10 @@ public final class EscalatorGeometry {
         }
     }
 
-    private static Vec3 anchor(EscalatorDefinition.Endpoint endpoint, Vec3 forward, double offset) {
+    private static Vec3 anchor(EscalatorDefinition.Endpoint endpoint, Vec3 forward, EscalatorDefinition.Style style) {
         var pos = endpoint.pos();
-        return new Vec3(pos.getX() + 0.5, pos.getY() + 0.125, pos.getZ() + 0.5)
-                .add(UP.cross(forward).scale(offset));
+        return new Vec3(pos.getX() + 0.5, pos.getY() + style.landingHeight(), pos.getZ() + 0.5)
+                .add(UP.cross(forward).scale(style.offset()));
     }
 
     private static void line(List<Planar> out, Vec3 start, Vec3 forward, double length, double base, boolean includeEnd) {
@@ -259,9 +276,9 @@ public final class EscalatorGeometry {
         return false;
     }
 
-    private static Frame frame(Vec3 point, Vec3 tangent) {
+    private static Frame frame(Vec3 point, Vec3 tangent, boolean verticalSections) {
         Vec3 forward = tangent.normalize();
         Vec3 right = UP.cross(forward).normalize();
-        return new Frame(point, forward, right, forward.cross(right).normalize());
+        return new Frame(point, forward, right, verticalSections ? UP : forward.cross(right).normalize());
     }
 }

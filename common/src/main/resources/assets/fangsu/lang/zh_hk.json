@@ -498,7 +498,7 @@
   "ui.fangsu.escalator.error.unavailable": "部分施工範圍未載入或禁止修改。",
   "ui.fangsu.escalator.error.space": "請縮短平段或拉開節點。",
   "ui.fangsu.escalator.error.curve": "轉彎太急或路徑相交。",
-  "ui.fangsu.escalator.error.steep": "坡度超過 45°。請縮短平段或拉開節點。",
+  "ui.fangsu.escalator.error.steep": "坡度超過 67.5°。請縮短平段或拉開節點。",
   "ui.fangsu.escalator.error.volume": "扶梯佔用的碰撞範圍過大。",
   "ui.fangsu.escalator.error.stale": "扶梯或預覽已變更，請重新開啟介面或預覽。",
   "ui.fangsu.escalator.error.blocked": "路徑與其他方塊或扶梯重疊。",
@@ -516,6 +516,5 @@
   "block.fangsu.escalator_landing_plate.desc": "可鋪在扶梯出入口地面上的薄金屬蓋板。",
   "ui.fangsu.escalator.force_ready": "創造模式將覆蓋 %s 個衝突格和 %s 台重疊扶梯。",
   "ui.fangsu.escalator.resume_build": "手持連接器對空氣右鍵重新開啟設定。",
-  "ui.fangsu.escalator.resume_edit": "用扳手右鍵同一處重新開啟設定。",
-  "ui.fangsu.escalator.flip_v": "翻轉貼圖 V  %s"
+  "ui.fangsu.escalator.resume_edit": "用扳手右鍵同一處重新開啟設定。"
 }

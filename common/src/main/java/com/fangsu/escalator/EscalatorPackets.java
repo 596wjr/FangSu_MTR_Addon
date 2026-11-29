@@ -19,6 +19,11 @@ import net.minecraft.world.phys.Vec3;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 public final class EscalatorPackets {
     private static final ResourceLocation REQUEST = new ResourceLocation("fangsu", "escalator_request");
@@ -26,6 +31,16 @@ public final class EscalatorPackets {
     private static final int MAX_BYTES = 24 * 1024;
     private static final Map<UUID, EscalatorManager.Plan> PREVIEWS = new HashMap<>();
     private static final Map<UUID, Long> PREVIEW_TICKS = new HashMap<>();
+
+    private static final Map<UUID, EscalatorManager.Planning> PENDING = new HashMap<>();
+    private static final ThreadPoolExecutor PLANNING = new ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(8), task -> {
+                Thread worker = new Thread(task, "FangSu escalator planning");
+                worker.setDaemon(true);
+                return worker;
+            });
+
+    static { PLANNING.allowCoreThreadTimeOut(true); }
 
     private EscalatorPackets() { }
 
@@ -41,6 +56,7 @@ public final class EscalatorPackets {
             if (request != null) context.queue(() -> handle(player, request));
         });
         PlayerEvent.PLAYER_QUIT.register(player -> {
+            PENDING.remove(player.getUUID());
             PREVIEWS.remove(player.getUUID());
             PREVIEW_TICKS.remove(player.getUUID());
         });
@@ -82,11 +98,12 @@ public final class EscalatorPackets {
             beginPlanning(player);
             var preset = ItemEscalatorConnector.preset(player.getMainHandItem());
             if (preset == null) preset = EscalatorStyleJson.quickDefault();
-            var plan = EscalatorManager.preview(player, BlockPos.ZERO, null, preset);
-            EscalatorManager.confirm(player, plan);
-            // 通知客户端丢弃原有草稿，即使界面没有打开。
-            send(player, packet("applied"));
-            player.displayClientMessage(ComponentHelper.translatable("ui.fangsu.escalator.applied"), true);
+            var planning = EscalatorManager.prepare(player, BlockPos.ZERO, null, preset);
+            planAsync(player, planning, plan -> {
+                EscalatorManager.confirm(player, plan);
+                send(player, packet("applied"));
+                player.displayClientMessage(ComponentHelper.translatable("ui.fangsu.escalator.applied"), true);
+            }, error -> tell(player, reason(error)));
         } catch (IllegalArgumentException error) {
             tell(player, reason(error));
         }
@@ -110,11 +127,17 @@ public final class EscalatorPackets {
         String op = request.getString("op");
         try {
             switch (op) {
-                case "preview" -> preview(player, request);
+                case "preview" -> {
+                    if (!request.hasUUID("request")) return;
+                    planAsync(player, prepare(player, request), plan -> preview(player, request, plan),
+                            error -> replyError(player, request, error));
+                }
                 case "place" -> {
                     if (!player.isCreative()) throw new IllegalArgumentException("stale");
-                    EscalatorManager.confirm(player, prepare(player, request));
-                    send(player, packet("applied"));
+                    planAsync(player, prepare(player, request), plan -> {
+                        EscalatorManager.confirm(player, plan);
+                        send(player, packet("applied"));
+                    }, error -> replyError(player, request, error));
                 }
                 case "confirm" -> {
                     if (!request.hasUUID("token")) return;
@@ -138,36 +161,75 @@ public final class EscalatorPackets {
             }
         } catch (RuntimeException error) {
             if (op.equals("definition")) return;
-            CompoundTag reply = packet("error");
-            if (request.hasUUID("request")) reply.putUUID("request", request.getUUID("request"));
-            reply.putString("reason", reason(error));
-            send(player, reply);
+            replyError(player, request, error);
         }
+    }
+
+    private static void replyError(ServerPlayer player, CompoundTag request, RuntimeException error) {
+        CompoundTag reply = packet("error");
+        if (request.hasUUID("request")) reply.putUUID("request", request.getUUID("request"));
+        reply.putString("reason", reason(error));
+        send(player, reply);
+    }
+
+    private static void planAsync(ServerPlayer player, EscalatorManager.Planning planning,
+                                  Consumer<EscalatorManager.Plan> complete, Consumer<RuntimeException> failed) {
+        UUID id = player.getUUID();
+        var server = planning.level().getServer();
+        if (PENDING.putIfAbsent(id, planning) != null) throw new IllegalArgumentException("busy");
+        try {
+            PLANNING.execute(() -> {
+                EscalatorManager.Plan result;
+                try {
+                    result = planning.solve();
+                } catch (RuntimeException error) {
+                    server.execute(() -> {
+                        if (finishPlanning(id, player, planning)) failed.accept(error);
+                    });
+                    return;
+                }
+                server.execute(() -> {
+                    if (!finishPlanning(id, player, planning)) return;
+                    try {
+                        complete.accept(result);
+                    } catch (RuntimeException error) {
+                        failed.accept(error);
+                    }
+                });
+            });
+        } catch (RejectedExecutionException busy) {
+            PENDING.remove(id);
+            throw new IllegalArgumentException("busy");
+        }
+    }
+
+    private static boolean finishPlanning(UUID id, ServerPlayer player, EscalatorManager.Planning planning) {
+        return PENDING.remove(id, planning) && level(player) == planning.level()
+                && planning.level().getServer().getPlayerList().getPlayer(id) == player;
     }
 
     private static void beginPlanning(ServerPlayer player) {
         long tick = level(player).getGameTime();
         UUID playerId = player.getUUID();
+        if (PENDING.containsKey(playerId)) throw new IllegalArgumentException("busy");
         Long previous = PREVIEW_TICKS.get(playerId);
         if (previous != null && tick >= previous && tick - previous < 10) throw new IllegalArgumentException("busy");
         PREVIEW_TICKS.put(playerId, tick);
         PREVIEWS.remove(playerId);
     }
 
-    private static EscalatorManager.Plan prepare(ServerPlayer player, CompoundTag request) {
+    private static EscalatorManager.Planning prepare(ServerPlayer player, CompoundTag request) {
         beginPlanning(player);
         UUID id = request.hasUUID("id") ? request.getUUID("id") : null;
         var settings = EscalatorDefinition.Settings.read(request.getCompound("settings"));
-        var plan = EscalatorManager.preview(player, BlockPos.of(request.getLong("pos")), id, settings);
+        var plan = EscalatorManager.prepare(player, BlockPos.of(request.getLong("pos")), id, settings);
         if (id != null && request.getInt("revision") != plan.previous().definition().revision()) {
             throw new IllegalArgumentException("stale");
         }
         return plan;
     }
 
-    private static void preview(ServerPlayer player, CompoundTag request) {
-        if (!request.hasUUID("request")) return;
-        var plan = prepare(player, request);
+    private static void preview(ServerPlayer player, CompoundTag request, EscalatorManager.Plan plan) {
         UUID playerId = player.getUUID();
         var settings = plan.definition().settings();
         var placement = EscalatorManager.placement(player, plan);

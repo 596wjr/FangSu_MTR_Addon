@@ -4,12 +4,15 @@ import com.fangsu.blockEntities.BlockEntityEscalatorPart;
 import com.fangsu.escalator.EscalatorManager;
 import com.fangsu.escalator.EscalatorPackets;
 import com.fangsu.items.ModItems;
+import com.fangsu.platform.PlatformPlacementPolicy;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
@@ -62,13 +65,51 @@ public final class BlockEscalatorPart extends Block implements EntityBlock {
         if (hand != InteractionHand.MAIN_HAND || player.isSpectator()) return InteractionResult.PASS;
         ItemStack held = player.getItemInHand(hand);
         boolean wrench = held.is(ModItems.ITEM_WRENCH.get());
-        if (!wrench && !isBrush(held)) return InteractionResult.PASS;
+        if (!wrench && !isBrush(held)) return finish(level, pos, player, hit, held);
         if (player instanceof ServerPlayer actor && level.getBlockEntity(pos) instanceof BlockEntityEscalatorPart part) {
             var owner = part.hit(player.getEyePosition(), hit.getLocation().add(player.getLookAngle().scale(0.03125)));
             if (owner != null) {
                 if (wrench) EscalatorPackets.openEdit(actor, pos, owner);
                 else EscalatorManager.brush(actor, pos, owner);
             }
+        }
+        return InteractionResult.sidedSuccess(level.isClientSide);
+    }
+
+    private static InteractionResult finish(Level level, BlockPos pos, Player player, BlockHitResult hit, ItemStack held) {
+        if (!(level.getBlockEntity(pos) instanceof BlockEntityEscalatorPart part)) return InteractionResult.PASS;
+        if (held.isEmpty() && player.isShiftKeyDown() && part.finish() != null) {
+            if (player instanceof ServerPlayer actor && level instanceof ServerLevel server
+                    && PlatformPlacementPolicy.accessible(server, actor, pos)) {
+                var previous = part.finish();
+                part.configure(part.members(), null);
+                if (previous.paid()) {
+                    ItemStack refund = new ItemStack(previous.material().getBlock());
+                    if (!actor.getInventory().add(refund)) actor.drop(refund, false);
+                }
+            }
+            return InteractionResult.sidedSuccess(level.isClientSide);
+        }
+        if (part.finish() != null || hit.getDirection() != Direction.DOWN || !(held.getItem() instanceof BlockItem item)) {
+            return InteractionResult.PASS;
+        }
+        BlockState material = item.getBlock().defaultBlockState();
+        if (material.hasBlockEntity() || material.getRenderShape() != RenderShape.MODEL
+                || !material.isSolidRender(level, pos) || !material.isCollisionShapeFullBlock(level, pos)) {
+            return InteractionResult.PASS;
+        }
+        var owner = part.hit(player.getEyePosition(), hit.getLocation().add(player.getLookAngle().scale(0.03125)));
+        if (owner == null) return InteractionResult.PASS;
+        var fill = part.underside(owner);
+        if (fill == null || fill.shape().isEmpty()) return InteractionResult.PASS;
+        if (player instanceof ServerPlayer actor && level instanceof ServerLevel server) {
+            if (!PlatformPlacementPolicy.accessible(server, actor, pos)
+                    || !EscalatorManager.isHousing(server, owner, hit.getLocation())
+                    || !level.isUnobstructed(null, fill.shape().move(pos.getX(), pos.getY(), pos.getZ()))) {
+                return InteractionResult.FAIL;
+            }
+            part.configure(part.members(), new BlockEntityEscalatorPart.Finish(owner, material, !player.isCreative()));
+            if (!player.isCreative()) held.shrink(1);
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
     }

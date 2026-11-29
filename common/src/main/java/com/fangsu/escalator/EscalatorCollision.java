@@ -3,10 +3,16 @@ package com.fangsu.escalator;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.ArrayVoxelShape;
+import net.minecraft.world.phys.shapes.BitSetDiscreteVoxelShape;
 import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
+import java.util.Arrays;
 import java.util.BitSet;
+import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -14,55 +20,132 @@ import static com.fangsu.escalator.EscalatorDefinition.Part;
 
 public final class EscalatorCollision {
     private static final int GRID = 16;
-    private static final int VOLUME = GRID * GRID * GRID;
+    private static final int PLANE = GRID * GRID;
+    private static final int VOLUME = PLANE * GRID;
+    private static final int ENCODED_VOLUME = VOLUME + PLANE;
+    private static final int RUN_BITS = 13;
+    private static final int RUN_MASK = (1 << RUN_BITS) - 1;
+    private static final double[] AXIS = new double[GRID + 1];
+    private static final double[] PLATE_AXIS = new double[GRID + 2];
+
+    static {
+        for (int i = 0; i <= GRID; i++) AXIS[i] = i / (double) GRID;
+        PLATE_AXIS[1] = EscalatorDefinition.LANDING_PLATE_THICKNESS;
+        System.arraycopy(AXIS, 1, PLATE_AXIS, 2, GRID);
+    }
     private static final double EPSILON = 1e-7;
     public static final int CELL_LIMIT = 4096;
 
     private EscalatorCollision() { }
 
+    private static final class GridShape extends ArrayVoxelShape {
+        GridShape(BitSetDiscreteVoxelShape grid, boolean hasPlate) {
+            super(grid, AXIS, hasPlate ? PLATE_AXIS : AXIS, AXIS);
+        }
+    }
+
     public static final class Cell {
         private final BitSet bits;
+        private VoxelShape shape;
+        private List<AABB> supportBoxes;
 
         private Cell(BitSet bits) { this.bits = bits; }
 
+        public static Cell read(CompoundTag tag) {
+            if (tag.contains("shapeRuns", Tag.TAG_INT_ARRAY)) {
+                int[] runs = tag.getIntArray("shapeRuns");
+                if (runs.length > ENCODED_VOLUME / 2) throw new IllegalArgumentException("escalator cell");
+                BitSet bits = new BitSet(ENCODED_VOLUME);
+                for (int run : runs) {
+                    int start = run >>> RUN_BITS;
+                    int end = start + (run & RUN_MASK);
+                    if (end > ENCODED_VOLUME || end <= start) throw new IllegalArgumentException("escalator cell");
+                    bits.set(start, end);
+                }
+                return new Cell(bits);
+            }
+            return read(tag.getLongArray("shape"));
+        }
+
         public static Cell read(long[] data) {
-            if (data.length > VOLUME / Long.SIZE) throw new IllegalArgumentException("escalator cell");
+            if (data.length > ENCODED_VOLUME / Long.SIZE) throw new IllegalArgumentException("escalator cell");
             return new Cell(BitSet.valueOf(data));
         }
 
-        public long[] write() { return bits.toLongArray(); }
-        public boolean intersects(Cell other) { return bits.intersects(other.bits); }
-
-        public static VoxelShape combine(Iterable<Cell> cells) {
-            BitSet union = new BitSet(VOLUME);
-            for (Cell cell : cells) union.or(cell.bits);
-            VoxelShape shape = Shapes.empty();
-            // 按厚度、宽度和长度合并邻接小方体，限制碰撞查询的盒数量。
-            for (int index = union.nextSetBit(0); index >= 0; index = union.nextSetBit(index)) {
-                int x = index % GRID, z = index / GRID % GRID, y = index / (GRID * GRID);
-                int x1 = x + 1, z1 = z + 1, y1 = y + 1;
-                while (x1 < GRID && union.get(index(x1, y, z))) x1++;
-                while (z1 < GRID && filled(union, x, x1, y, z1)) z1++;
-                while (y1 < GRID && planeFilled(union, x, x1, y1, z, z1)) y1++;
-                for (int dy = y; dy < y1; dy++) {
-                    for (int dz = z; dz < z1; dz++) {
-                        int row = index(x, dy, dz);
-                        union.clear(row, row + x1 - x);
-                    }
-                }
-                shape = Shapes.or(shape, Shapes.box(x / 16.0, y / 16.0, z / 16.0, x1 / 16.0, y1 / 16.0, z1 / 16.0));
+        public void write(CompoundTag tag) {
+            long[] words = bits.toLongArray();
+            int[] runs = new int[words.length * 2];
+            int size = 0;
+            for (int start = bits.nextSetBit(0); start >= 0 && size < runs.length; ) {
+                int end = bits.nextClearBit(start);
+                runs[size++] = (start << RUN_BITS) | (end - start);
+                start = bits.nextSetBit(end);
             }
+            if (size < runs.length) tag.putIntArray("shapeRuns", Arrays.copyOf(runs, size));
+            else tag.putLongArray("shape", words);
+        }
+
+        public boolean intersects(Cell other) {
+            return bits.intersects(other.bits) || plateIntersects(bits, other.bits) || plateIntersects(other.bits, bits);
+        }
+
+        private static boolean plateIntersects(BitSet plate, BitSet body) {
+            for (int i = plate.nextSetBit(VOLUME); i >= 0; i = plate.nextSetBit(i + 1)) {
+                if (body.get(i - VOLUME)) return true;
+            }
+            return false;
+        }
+
+        public VoxelShape shape() {
+            if (shape == null) shape = gridShape(bits);
             return shape;
         }
 
-        private static boolean filled(BitSet bits, int x, int x1, int y, int z) {
-            int start = index(x, y, z);
-            return bits.nextClearBit(start) >= start + x1 - x;
+        public List<AABB> supportBoxes() {
+            if (supportBoxes == null) supportBoxes = shape().toAabbs();
+            return supportBoxes;
         }
 
-        private static boolean planeFilled(BitSet bits, int x, int x1, int y, int z, int z1) {
-            for (int dz = z; dz < z1; dz++) if (!filled(bits, x, x1, y, dz)) return false;
-            return true;
+        public static VoxelShape combine(Iterable<Cell> cells) {
+            var iterator = cells.iterator();
+            if (!iterator.hasNext()) return Shapes.empty();
+            Cell first = iterator.next();
+            if (!iterator.hasNext()) return first.shape();
+            BitSet union = (BitSet) first.bits.clone();
+            iterator.forEachRemaining(cell -> union.or(cell.bits));
+            return gridShape(union);
+        }
+
+        public Cell underside(Iterable<Cell> cells) {
+            BitSet fill = new BitSet(VOLUME);
+            for (int column = 0; column < PLANE; column++) {
+                if (bits.get(column)) continue;
+                for (int cell = column + PLANE; cell < VOLUME; cell += PLANE) {
+                    if (!bits.get(cell)) continue;
+                    for (int below = column; below < cell; below += PLANE) fill.set(below);
+                    break;
+                }
+            }
+            for (Cell cell : cells) {
+                fill.andNot(cell.bits);
+                for (int i = cell.bits.nextSetBit(VOLUME); i >= 0; i = cell.bits.nextSetBit(i + 1)) fill.clear(i - VOLUME);
+            }
+            return new Cell(fill);
+        }
+
+        private static VoxelShape gridShape(BitSet bits) {
+            if (bits.isEmpty()) return Shapes.empty();
+            boolean hasPlate = bits.length() > VOLUME;
+            var grid = new BitSetDiscreteVoxelShape(GRID, hasPlate ? GRID + 1 : GRID, GRID);
+            for (int i = bits.nextSetBit(0); i >= 0 && i < VOLUME; i = bits.nextSetBit(i + 1)) {
+                int x = i % GRID, y = i / PLANE, z = i / GRID % GRID;
+                if (hasPlate && y == 0) grid.fill(x, 0, z);
+                grid.fill(x, y + (hasPlate ? 1 : 0), z);
+            }
+            for (int i = bits.nextSetBit(VOLUME); i >= 0; i = bits.nextSetBit(i + 1)) {
+                grid.fill(i % GRID, 0, i / GRID % GRID);
+            }
+            return new GridShape(grid, hasPlate);
         }
     }
 
@@ -76,6 +159,8 @@ public final class EscalatorCollision {
         Raster raster = new Raster();
         for (var entry : style.parts().entrySet()) {
             Part part = entry.getKey();
+            if (part == Part.RAMP && !path.isRamp()
+                    || part == Part.STEP && path.isRamp() && style.parts().containsKey(Part.RAMP)) continue;
             var module = entry.getValue();
             for (var box : module.boxes()) {
                 if (part == Part.START || part == Part.END) {
@@ -86,12 +171,13 @@ public final class EscalatorCollision {
                 }
                 double limit = path.length() - style.lastEndLength();
                 for (double base = style.firstEndLength(); base < limit; base += module.length()) {
-                    raster.sample(path, base, limit, box, part == Part.STEP);
+                    raster.sample(path, base, limit, box, part == Part.STEP && !path.isRamp());
                 }
             }
         }
         Map<BlockPos, Cell> cells = new HashMap<>();
-        raster.cells.forEach((pos, bits) -> cells.put(pos, new Cell(bits)));
+        Map<BitSet, Cell> shared = new HashMap<>();
+        raster.cells.forEach((pos, bits) -> cells.put(pos, shared.computeIfAbsent(bits, Cell::new)));
         return Map.copyOf(cells);
     }
 
@@ -143,6 +229,8 @@ public final class EscalatorCollision {
         }
 
         void fill(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+            boolean thinPlate = Math.abs(minY - Math.rint(minY)) < EPSILON
+                    && Math.abs(maxY - minY - EscalatorDefinition.LANDING_PLATE_THICKNESS) < EPSILON;
             int x0 = low(minX), y0 = low(minY), z0 = low(minZ);
             int x1 = high(maxX), y1 = high(maxY), z1 = high(maxZ);
             for (int y = y0; y < y1; y++) {
@@ -155,7 +243,7 @@ public final class EscalatorCollision {
                         var pos = new BlockPos(blockX, blockY, blockZ);
                         BitSet bits = cells.computeIfAbsent(pos, unused -> new BitSet(VOLUME));
                         if (cells.size() > CELL_LIMIT) throw new IllegalArgumentException("volume");
-                        int start = index(localX, localY, localZ);
+                        int start = index(localX, localY, localZ) + (thinPlate ? VOLUME : 0);
                         bits.set(start, start + size);
                         x += size;
                     }

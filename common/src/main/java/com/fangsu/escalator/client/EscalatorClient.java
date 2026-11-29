@@ -23,6 +23,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 public final class EscalatorClient {
     record Visible(EscalatorDefinition definition, EscalatorGeometry.Path path,
@@ -41,6 +42,9 @@ public final class EscalatorClient {
     private static final Map<BlockPos, Map<UUID, BlockEntityEscalatorPart.Member>> MEMBERS = new HashMap<>();
     private static final Map<UUID, Instance> INSTANCES = new HashMap<>();
     private static EscalatorScreen draft;
+    private static UUID cameraRide;
+    private static double cameraResidual;
+    private static float previousCameraOffset, cameraOffset;
 
     private EscalatorClient() { }
 
@@ -61,6 +65,8 @@ public final class EscalatorClient {
         MEMBERS.clear();
         INSTANCES.clear();
         draft = null;
+        cameraRide = null;
+        previousCameraOffset = cameraOffset = 0;
         EscalatorRenderer.clear();
     }
 
@@ -137,11 +143,21 @@ public final class EscalatorClient {
             if (instance == null) return definition;
             if (instance.definition == null || instance.definition.revision() <= definition.revision()) {
                 var previous = instance.definition;
+                instance.definition = definition;
                 if (previous == null || !sameGeometry(previous, definition)) {
-                    instance.path = EscalatorGeometry.plan(definition);
+                    instance.path = null;
+                    var clientLevel = world;
+                    EscalatorRenderer.remove(definition.id());
+                    CompletableFuture.supplyAsync(() -> EscalatorGeometry.plan(definition), net.minecraft.Util.backgroundExecutor())
+                            .whenComplete((path, error) -> Minecraft.getInstance().execute(() -> {
+                                if (world != clientLevel || INSTANCES.get(definition.id()) != instance
+                                        || !sameGeometry(instance.definition, definition)) return;
+                                if (error == null) instance.path = path;
+                                else Main.LOGGER.warn("[FangSu] Could not solve synchronized escalator {}", definition.id(), error);
+                            }));
+                } else if (previous.settings().motion() != definition.settings().motion()) {
                     EscalatorRenderer.remove(definition.id());
                 }
-                instance.definition = definition;
             }
             return definition;
         } catch (RuntimeException error) {
@@ -174,11 +190,13 @@ public final class EscalatorClient {
             requests++;
         }
 
-        EscalatorManager.carry(client.player, id -> {
+        var ride = EscalatorManager.carry(client.player, id -> {
             Instance instance = INSTANCES.get(id);
             return instance == null || instance.definition == null || instance.path == null
+                    || instance.definition.revision() < instance.minimumRevision
                     ? null : new EscalatorManager.Ride(instance.definition, instance.path);
         });
+        updateCamera(ride, client.player.getY());
 
         if (draft != null && tick % 4 == 0) {
             for (Vec3 dot : draft.dots()) {
@@ -188,6 +206,28 @@ public final class EscalatorClient {
                 world.addParticle(ParticleTypes.ANGRY_VILLAGER, pos.getX() + 0.5, pos.getY() + 0.9, pos.getZ() + 0.5, 0, 0, 0);
             }
         }
+    }
+
+    private static void updateCamera(EscalatorManager.RideHeight ride, double actualHeight) {
+        previousCameraOffset = cameraOffset;
+        if (ride == null) {
+            cameraRide = null;
+            cameraOffset *= 0.5F;
+            if (Math.abs(cameraOffset) < 0.001F) cameraOffset = 0;
+            return;
+        }
+        double residual = actualHeight - ride.surface();
+        if (!ride.id().equals(cameraRide)) {
+            cameraRide = ride.id();
+            cameraResidual = residual;
+        }
+        // 只平滑碰撞台阶带来的视点偏差，保留原版实体碰撞。
+        cameraResidual += (residual - cameraResidual) * 0.22;
+        cameraOffset = (float) net.minecraft.util.Mth.clamp(cameraResidual - residual, -0.16, 0.16);
+    }
+
+    public static float cameraOffset(float partialTick) {
+        return net.minecraft.util.Mth.lerp(partialTick, previousCameraOffset, cameraOffset);
     }
 
     static List<Visible> visible() {

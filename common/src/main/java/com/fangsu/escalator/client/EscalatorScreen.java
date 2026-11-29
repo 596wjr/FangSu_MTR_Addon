@@ -59,7 +59,7 @@ final class EscalatorScreen extends ThemedConfigScreen {
             style = EscalatorStyleRegistry.styles().stream()
                     .filter(value -> value.id().toString().equals("fangsu:escalator_2_glass"))
                     .findFirst().orElseGet(() -> EscalatorStyleRegistry.styles().stream().findFirst().orElse(null));
-            first = last = "2";
+            first = last = Double.toString(EscalatorDefinition.DEFAULT_LANDING_LENGTH);
             motion = EscalatorDefinition.Motion.FORWARD;
         } else {
             var settings = original == null ? preset : original.settings();
@@ -96,15 +96,6 @@ final class EscalatorScreen extends ThemedConfigScreen {
         Button styleButton = addButton(x, y, width, 18, text("style", styleName(style)), button -> chooseStyle());
         addEntry(styleButton, y);
         y += 23;
-        if (style != null) {
-            var label = text("flip_v", ComponentHelper.translatable(style.flipV() ? "options.on" : "options.off"));
-            addEntry(addButton(x, y, width, 18, label, button -> {
-                style = style.withFlipV(!style.flipV());
-                invalidate();
-                requestRebuild();
-            }), y);
-            y += 23;
-        }
         y = input(x, y, width, "first_landing", first, value -> first = value);
         y = input(x, y, width, "last_landing", last, value -> last = value);
         addEntry(addButton(x, y, width, 18, text("motion", motionName()), button -> {

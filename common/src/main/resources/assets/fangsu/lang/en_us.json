@@ -1113,7 +1113,7 @@
   "ui.fangsu.escalator.error.unavailable": "Part of the footprint is unloaded or protected.",
   "ui.fangsu.escalator.error.space": "Shorten the landings or move the nodes farther apart.",
   "ui.fangsu.escalator.error.curve": "The turn is too tight or the path crosses itself.",
-  "ui.fangsu.escalator.error.steep": "The slope exceeds 45°. Shorten the landings or move the nodes apart.",
+  "ui.fangsu.escalator.error.steep": "The slope exceeds 67.5°. Shorten the landings or move the nodes apart.",
   "ui.fangsu.escalator.error.volume": "The collision layout is too large.",
   "ui.fangsu.escalator.error.stale": "The escalator or preview changed. Reopen the editor or preview again.",
   "ui.fangsu.escalator.error.blocked": "Other blocks or escalators obstruct this path.",
@@ -1131,6 +1131,5 @@
   "block.fangsu.escalator_landing_plate.desc": "Thin stainless steel access plate for escalator entrances and exits.",
   "ui.fangsu.escalator.force_ready": "Creative placement will replace %s occupied cells and %s overlapping escalators.",
   "ui.fangsu.escalator.resume_build": "Right-click air with the connector to reopen.",
-  "ui.fangsu.escalator.resume_edit": "Right-click the same part with the wrench to reopen.",
-  "ui.fangsu.escalator.flip_v": "Flip texture V  %s"
+  "ui.fangsu.escalator.resume_edit": "Right-click the same part with the wrench to reopen."
 }

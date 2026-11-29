@@ -2,10 +2,12 @@ package com.fangsu.escalator.client;
 
 import com.fangsu.Main;
 import com.fangsu.MainClient;
+import com.fangsu.escalator.EscalatorDefinition.Module;
 import com.fangsu.escalator.EscalatorStyleJson;
 import com.fangsu.escalator.EscalatorDefinition.Part;
 import com.fangsu.escalator.EscalatorDefinition.Style;
 import com.fangsu.render.sowcerext.model.RawModel;
+import com.fangsu.render.sowcerext.reuse.AtlasManager;
 import com.fangsu.utils.ResourceUtil;
 import com.google.gson.JsonElement;
 import net.minecraft.resources.ResourceLocation;
@@ -15,15 +17,20 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 
 final class EscalatorStyleRegistry {
+    private record TemplateKey(ResourceLocation model, boolean flip, Map<Part, Module> parts) { }
+
     private static final Map<ResourceLocation, Style> STYLES = new LinkedHashMap<>();
-    private static final Map<Style, Map<Part, EscalatorMeshBuilder.Template>> TEMPLATES =
+    private static final Map<TemplateKey, CompletableFuture<Map<Part, EscalatorMeshBuilder.Template>>> TEMPLATES =
             new LinkedHashMap<>(64, 0.75F, true) {
-                @Override protected boolean removeEldestEntry(Map.Entry<Style, Map<Part, EscalatorMeshBuilder.Template>> eldest) {
+                @Override protected boolean removeEldestEntry(Map.Entry<TemplateKey, CompletableFuture<Map<Part, EscalatorMeshBuilder.Template>>> eldest) {
                     return size() > 64;
                 }
             };
+    private static final AtomicInteger LOADING = new AtomicInteger();
     private static ResourceManager resources;
 
     private EscalatorStyleRegistry() { }
@@ -55,17 +62,35 @@ final class EscalatorStyleRegistry {
     static List<Style> styles() { return List.copyOf(STYLES.values()); }
 
     static Map<Part, EscalatorMeshBuilder.Template> templates(Style style) {
-        return TEMPLATES.computeIfAbsent(style, EscalatorStyleRegistry::load);
+        Style configured = STYLES.get(style.id());
+        boolean flip = configured != null && configured.model().equals(style.model()) ? configured.flipV() : style.flipV();
+        var key = new TemplateKey(style.model(), flip, style.parts());
+        var task = TEMPLATES.get(key);
+        if (task == null) {
+            if (LOADING.get() >= 2) return null;
+            ResourceManager manager = resources;
+            AtlasManager atlas = null;
+            if (!flip) {
+                atlas = new AtlasManager();
+                atlas.sprites.putAll(MainClient.atlasManager.sprites);
+                atlas.noAtlasList.addAll(MainClient.atlasManager.noAtlasList);
+            }
+            AtlasManager capturedAtlas = atlas;
+            LOADING.incrementAndGet();
+            task = CompletableFuture.supplyAsync(() -> load(key, manager, capturedAtlas), net.minecraft.Util.backgroundExecutor())
+                    .whenComplete((models, error) -> LOADING.decrementAndGet());
+            TEMPLATES.put(key, task);
+        }
+        return task.getNow(null);
     }
 
-    private static Map<Part, EscalatorMeshBuilder.Template> load(Style style) {
+    private static Map<Part, EscalatorMeshBuilder.Template> load(TemplateKey style, ResourceManager manager, AtlasManager atlas) {
         Map<String, RawModel> models = Map.of();
-        if (resources != null) {
+        if (manager != null) {
             try {
                 // 翻转必须使用贴图自身坐标，不能翻转已合入图集的 UV。
-                models = MainClient.modelManager.loadPartedRawModel(resources, style.model(),
-                        style.flipV() ? null : MainClient.atlasManager);
-                if (style.flipV()) models.values().forEach(model -> model.applyUVMirror(false, true));
+                models = MainClient.modelManager.loadPartedRawModel(manager, style.model(), atlas);
+                if (style.flip()) models.values().forEach(model -> model.applyUVMirror(false, true));
             } catch (Exception error) {
                 Main.LOGGER.debug("[FangSu] Using collision geometry for missing escalator model {}", style.model(), error);
             }

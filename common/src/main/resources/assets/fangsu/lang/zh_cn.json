@@ -1102,7 +1102,7 @@
   "ui.fangsu.escalator.error.unavailable": "部分施工区域未加载或禁止修改。",
   "ui.fangsu.escalator.error.space": "请缩短平段或拉开节点。",
   "ui.fangsu.escalator.error.curve": "转弯太急或路径相交。",
-  "ui.fangsu.escalator.error.steep": "坡度超过 45°。请缩短平段或拉开节点。",
+  "ui.fangsu.escalator.error.steep": "坡度超过 67.5°。请缩短平段或拉开节点。",
   "ui.fangsu.escalator.error.volume": "扶梯占用的碰撞范围过大。",
   "ui.fangsu.escalator.error.stale": "扶梯或预览已变化，请重新打开界面或重新预览。",
   "ui.fangsu.escalator.error.blocked": "路径与其他方块或扶梯重叠。",
@@ -1120,6 +1120,5 @@
   "block.fangsu.escalator_landing_plate.desc": "可铺在扶梯出入口地面上的薄金属盖板。",
   "ui.fangsu.escalator.force_ready": "创造模式将覆盖 %s 个冲突格和 %s 台重叠扶梯。",
   "ui.fangsu.escalator.resume_build": "手持连接器对空气右键重新打开配置。",
-  "ui.fangsu.escalator.resume_edit": "用扳手右键同一处重新打开配置。",
-  "ui.fangsu.escalator.flip_v": "翻转贴图 V  %s"
+  "ui.fangsu.escalator.resume_edit": "用扳手右键同一处重新打开配置。"
 }

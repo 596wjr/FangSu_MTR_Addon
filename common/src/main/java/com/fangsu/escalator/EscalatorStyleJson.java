@@ -48,7 +48,9 @@ public final class EscalatorStyleJson {
                 json.get("width").getAsDouble(), json.has("offset") ? json.get("offset").getAsDouble() : 0,
                 json.has("speed") ? json.get("speed").getAsDouble() : 1,
                 json.has("integratedEnds") && json.get("integratedEnds").getAsBoolean(),
-                json.has("flipV") ? json.get("flipV").getAsBoolean() : Style.legacyFlipV(model), parts);
+                json.has("flipV") && json.get("flipV").getAsBoolean(),
+                json.has("verticalSections") && json.get("verticalSections").getAsBoolean(),
+                json.has("landingHeight") ? json.get("landingHeight").getAsDouble() : 0.125, parts);
     }
 
     private static ResourceLocation location(ResourceLocation file, String path) {
@@ -70,7 +72,8 @@ public final class EscalatorStyleJson {
                     for (JsonElement element : root.getAsJsonArray("content")) {
                         Style style = read(BUILTIN, element.getAsJsonObject());
                         if (QUICK_DEFAULT.equals(style.id())) {
-                            return new Settings(style, 2, 2, EscalatorDefinition.Motion.FORWARD);
+                            double landing = EscalatorDefinition.DEFAULT_LANDING_LENGTH;
+                            return new Settings(style, landing, landing, EscalatorDefinition.Motion.FORWARD);
                         }
                     }
                 }

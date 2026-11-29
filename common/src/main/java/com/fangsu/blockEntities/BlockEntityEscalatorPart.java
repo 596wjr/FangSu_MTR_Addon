@@ -7,6 +7,7 @@ import com.fangsu.escalator.EscalatorCollision;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.world.level.Level;
@@ -27,10 +28,14 @@ import java.util.UUID;
 public final class BlockEntityEscalatorPart extends BlockEntity {
     public static final int MAX_OWNERS = 4;
     public record Member(int revision, EscalatorCollision.Cell cell) { }
+    public record Finish(UUID owner, BlockState material, boolean paid) { }
 
     private Map<UUID, Member> members = Map.of();
     private Map<UUID, VoxelShape> individual = Map.of();
+    private Map<UUID, List<AABB>> supportBoxes = Map.of();
     private VoxelShape shape = Shapes.empty();
+    private VoxelShape finishShape = Shapes.empty();
+    private Finish finish;
 
     public BlockEntityEscalatorPart(BlockPos pos, BlockState state) {
         super(ModBlocks.BLOCK_ENTITY_ESCALATOR_PART.get(), pos, state);
@@ -38,6 +43,13 @@ public final class BlockEntityEscalatorPart extends BlockEntity {
 
     public Map<UUID, Member> members() { return members; }
     public VoxelShape shape() { return shape; }
+    public Finish finish() { return finish; }
+    public VoxelShape finishShape() { return finishShape; }
+
+    public EscalatorCollision.Cell underside(UUID owner) {
+        Member member = members.get(owner);
+        return member == null ? null : member.cell().underside(members.values().stream().map(Member::cell).toList());
+    }
 
     public UUID hit(Vec3 from, Vec3 to) {
         UUID id = null;
@@ -56,9 +68,9 @@ public final class BlockEntityEscalatorPart extends BlockEntity {
 
     public void collectSupports(AABB footprint, Set<UUID> result) {
         AABB local = footprint.move(-worldPosition.getX(), -worldPosition.getY(), -worldPosition.getZ());
-        for (var entry : individual.entrySet()) {
+        for (var entry : supportBoxes.entrySet()) {
             if (result.contains(entry.getKey())) continue;
-            for (var box : entry.getValue().toAabbs()) {
+            for (var box : entry.getValue()) {
                 if (EscalatorCollision.supportsFootprint(local, box)) {
                     result.add(entry.getKey());
                     break;
@@ -68,17 +80,32 @@ public final class BlockEntityEscalatorPart extends BlockEntity {
     }
 
     public void configure(Map<UUID, Member> updated) {
-        replace(updated);
-        setChanged();
-        if (level != null) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
+        configure(updated, finish);
     }
 
-    private void replace(Map<UUID, Member> updated) {
+    public void configure(Map<UUID, Member> updated, Finish updatedFinish) {
+        replace(updated, updatedFinish);
+        setChanged();
+        if (level != null) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 2);
+    }
+
+    private void replace(Map<UUID, Member> updated, Finish updatedFinish) {
         members = Map.copyOf(updated);
         Map<UUID, VoxelShape> shapes = new HashMap<>();
-        members.forEach((id, data) -> shapes.put(id, EscalatorCollision.Cell.combine(List.of(data.cell()))));
+        Map<UUID, List<AABB>> boxes = new HashMap<>();
+        members.forEach((id, data) -> {
+            VoxelShape ownerShape = data.cell().shape();
+            shapes.put(id, ownerShape);
+            boxes.put(id, data.cell().supportBoxes());
+        });
         individual = Map.copyOf(shapes);
-        shape = EscalatorCollision.Cell.combine(members.values().stream().map(Member::cell).toList());
+        supportBoxes = Map.copyOf(boxes);
+        var collision = new java.util.ArrayList<>(members.values().stream().map(Member::cell).toList());
+        var added = updatedFinish == null ? null : underside(updatedFinish.owner());
+        finishShape = added == null ? Shapes.empty() : added.shape();
+        finish = finishShape.isEmpty() ? null : updatedFinish;
+        if (finish != null) collision.add(added);
+        shape = EscalatorCollision.Cell.combine(collision);
         notifyClient();
     }
 
@@ -120,10 +147,15 @@ public final class BlockEntityEscalatorPart extends BlockEntity {
             CompoundTag entry = new CompoundTag();
             entry.putUUID("id", id);
             entry.putInt("revision", member.revision());
-            entry.putLongArray("shape", member.cell().write());
+            member.cell().write(entry);
             cells.add(entry);
         });
         tag.put("escalators", cells);
+        if (finish != null) {
+            tag.putUUID("finishOwner", finish.owner());
+            tag.put("finishMaterial", NbtUtils.writeBlockState(finish.material()));
+            tag.putBoolean("finishPaid", finish.paid());
+        }
     }
 
     @Override public void load(CompoundTag tag) {
@@ -135,12 +167,22 @@ public final class BlockEntityEscalatorPart extends BlockEntity {
                 CompoundTag entry = cells.getCompound(i);
                 try {
                     loaded.put(entry.getUUID("id"), new Member(entry.getInt("revision"),
-                            EscalatorCollision.Cell.read(entry.getLongArray("shape"))));
+                            EscalatorCollision.Cell.read(entry)));
                 } catch (RuntimeException error) {
                     Main.LOGGER.warn("[FangSu] Invalid escalator part at {}", worldPosition, error);
                 }
             }
         }
-        replace(loaded);
+        Finish loadedFinish = null;
+        if (tag.hasUUID("finishOwner") && tag.contains("finishMaterial", Tag.TAG_COMPOUND)) {
+            //#if MC_VERSION >= 12000
+            BlockState material = NbtUtils.readBlockState(net.minecraft.core.registries.BuiltInRegistries.BLOCK.asLookup(),
+                    tag.getCompound("finishMaterial"));
+            //#else
+            //$$ BlockState material = NbtUtils.readBlockState(tag.getCompound("finishMaterial"));
+            //#endif
+            if (!material.isAir()) loadedFinish = new Finish(tag.getUUID("finishOwner"), material, tag.getBoolean("finishPaid"));
+        }
+        replace(loaded, loadedFinish);
     }
 }

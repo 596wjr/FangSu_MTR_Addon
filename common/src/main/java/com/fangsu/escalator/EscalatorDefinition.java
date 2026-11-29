@@ -16,8 +16,10 @@ import java.util.UUID;
 public record EscalatorDefinition(UUID id, int revision, Endpoint start, Endpoint end, Settings settings,
                                   long phaseTick, double phaseOffset) {
     public static final int VERSION = 1;
+    public static final double DEFAULT_LANDING_LENGTH = 1.5;
+    public static final double LANDING_PLATE_THICKNESS = 0.01;
 
-    public enum Part { BODY, STEP, HANDRAIL, START, END }
+    public enum Part { BODY, STEP, HANDRAIL, START, END, RAMP }
 
     public enum Motion {
         FORWARD(1), BACKWARD(-1), STOPPED(0);
@@ -110,7 +112,8 @@ public record EscalatorDefinition(UUID id, int revision, Endpoint start, Endpoin
     }
 
     public record Style(ResourceLocation id, ResourceLocation model, String name, double width, double offset,
-                        double speed, boolean integratedEnds, boolean flipV, Map<Part, Module> parts) {
+                        double speed, boolean integratedEnds, boolean flipV, boolean verticalSections,
+                        double landingHeight, Map<Part, Module> parts) {
         public Style {
             if (name.isBlank() || name.length() > 128 || id.toString().length() > 128
                     || model.toString().length() > 192
@@ -120,6 +123,7 @@ public record EscalatorDefinition(UUID id, int revision, Endpoint start, Endpoin
             bounds(width, 0.5, 4);
             bounds(offset, -1, 1);
             bounds(speed, 0.1, 3);
+            bounds(landingHeight, 0, 0.25);
             parts = Map.copyOf(parts);
             if (integratedEnds && !(parts.containsKey(Part.START) && parts.containsKey(Part.END))) {
                 throw new IllegalArgumentException("integrated ends require two modules");
@@ -142,17 +146,6 @@ public record EscalatorDefinition(UUID id, int revision, Endpoint start, Endpoin
             }
         }
 
-        public Style withFlipV(boolean flip) {
-            return new Style(id, model, name, width, offset, speed, integratedEnds, flip, parts);
-        }
-
-        public static boolean legacyFlipV(ResourceLocation model) {
-            return model.getNamespace().equals("fangsu") && switch (model.getPath()) {
-                case "escalator/escalator_2_detailed.bbmodel", "escalator/escalator_1_5_detailed.bbmodel" -> true;
-                default -> false;
-            };
-        }
-
         public double firstEndLength() { return integratedEnds ? parts.get(Part.START).length() : 0; }
         public double lastEndLength() { return integratedEnds ? parts.get(Part.END).length() : 0; }
 
@@ -166,6 +159,8 @@ public record EscalatorDefinition(UUID id, int revision, Endpoint start, Endpoin
             tag.putDouble("speed", speed);
             tag.putBoolean("integratedEnds", integratedEnds);
             tag.putBoolean("flipV", flipV);
+            tag.putBoolean("verticalSections", verticalSections);
+            tag.putDouble("landingHeight", landingHeight);
             CompoundTag modules = new CompoundTag();
             parts.forEach((key, part) -> modules.put(key.name(), part.write()));
             tag.put("parts", modules);
@@ -182,7 +177,8 @@ public record EscalatorDefinition(UUID id, int revision, Endpoint start, Endpoin
             return new Style(new ResourceLocation(tag.getString("id")), model,
                     tag.getString("name"), tag.getDouble("width"), tag.getDouble("offset"),
                     tag.getDouble("speed"), tag.getBoolean("integratedEnds"),
-                    tag.contains("flipV", Tag.TAG_BYTE) ? tag.getBoolean("flipV") : legacyFlipV(model), parts);
+                    tag.getBoolean("flipV"), tag.getBoolean("verticalSections"),
+                    tag.contains("landingHeight", Tag.TAG_DOUBLE) ? tag.getDouble("landingHeight") : 0.125, parts);
         }
     }
 
