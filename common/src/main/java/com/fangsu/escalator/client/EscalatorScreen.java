@@ -42,25 +42,27 @@ final class EscalatorScreen extends ThemedConfigScreen {
     private Button previewButton;
     private Button applyButton;
 
-    EscalatorScreen(long[] nodes) {
-        this(nodes, BlockPos.ZERO, null);
+    EscalatorScreen(long[] nodes, EscalatorDefinition.Settings preset) {
+        this(nodes, BlockPos.ZERO, null, preset);
     }
 
     EscalatorScreen(BlockPos target, EscalatorDefinition original) {
-        this(null, target, original);
+        this(null, target, original, null);
     }
 
-    private EscalatorScreen(long[] nodes, BlockPos target, EscalatorDefinition original) {
+    private EscalatorScreen(long[] nodes, BlockPos target, EscalatorDefinition original, EscalatorDefinition.Settings preset) {
         super(text(original == null ? "build_title" : "edit_title"));
         this.nodes = nodes == null ? null : nodes.clone();
         this.target = target;
         this.original = original;
-        if (original == null) {
-            style = EscalatorStyleRegistry.styles().stream().findFirst().orElse(null);
+        if (original == null && preset == null) {
+            style = EscalatorStyleRegistry.styles().stream()
+                    .filter(value -> value.id().toString().equals("fangsu:escalator_2_glass"))
+                    .findFirst().orElseGet(() -> EscalatorStyleRegistry.styles().stream().findFirst().orElse(null));
             first = last = "2";
             motion = EscalatorDefinition.Motion.FORWARD;
         } else {
-            var settings = original.settings();
+            var settings = original == null ? preset : original.settings();
             style = settings.style();
             first = Double.toString(settings.first());
             last = Double.toString(settings.last());
@@ -94,6 +96,15 @@ final class EscalatorScreen extends ThemedConfigScreen {
         Button styleButton = addButton(x, y, width, 18, text("style", styleName(style)), button -> chooseStyle());
         addEntry(styleButton, y);
         y += 23;
+        if (style != null) {
+            var label = text("flip_v", ComponentHelper.translatable(style.flipV() ? "options.on" : "options.off"));
+            addEntry(addButton(x, y, width, 18, label, button -> {
+                style = style.withFlipV(!style.flipV());
+                invalidate();
+                requestRebuild();
+            }), y);
+            y += 23;
+        }
         y = input(x, y, width, "first_landing", first, value -> first = value);
         y = input(x, y, width, "last_landing", last, value -> last = value);
         addEntry(addButton(x, y, width, 18, text("motion", motionName()), button -> {

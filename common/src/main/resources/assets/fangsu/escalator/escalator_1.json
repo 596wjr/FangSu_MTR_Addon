@@ -3,7 +3,7 @@
     {
       "id": "fangsu:escalator_2_glass",
       "name": "ui.fangsu.escalator.style.2_glass",
-      "model": "fangsu:escalator/escalator_2_detailed.bbmodel",
+      "model": "fangsu:escalator/escalator_2_station.bbmodel",
       "width": 2,
       "offset": 0.5,
       "speed": 1,
@@ -64,15 +64,15 @@
         },
         "step": {
           "group": "step",
-          "length": 0.25,
+          "length": 0.5,
           "collision": [
             [
-              -0.8125,
+              -1.0,
               -0.125,
               0,
-              0.8125,
+              1.0,
               0,
-              0.25
+              0.5
             ]
           ]
         },
@@ -287,12 +287,13 @@
           ]
         }
       },
-      "integratedEnds": true
+      "integratedEnds": true,
+      "flipV": true
     },
     {
       "id": "fangsu:escalator_2_metal",
       "name": "ui.fangsu.escalator.style.2_metal",
-      "model": "fangsu:escalator/escalator_2_detailed.bbmodel",
+      "model": "fangsu:escalator/escalator_2_station.bbmodel",
       "width": 2,
       "offset": 0.5,
       "speed": 1,
@@ -353,15 +354,15 @@
         },
         "step": {
           "group": "step",
-          "length": 0.25,
+          "length": 0.5,
           "collision": [
             [
-              -0.8125,
+              -1.0,
               -0.125,
               0,
-              0.8125,
+              1.0,
               0,
-              0.25
+              0.5
             ]
           ]
         },
@@ -576,12 +577,13 @@
           ]
         }
       },
-      "integratedEnds": true
+      "integratedEnds": true,
+      "flipV": true
     },
     {
       "id": "fangsu:escalator_1_5_glass_left",
       "name": "ui.fangsu.escalator.style.1_5_glass_left",
-      "model": "fangsu:escalator/escalator_1_5_detailed.bbmodel",
+      "model": "fangsu:escalator/escalator_1_5_station.bbmodel",
       "width": 1.5,
       "offset": 0.25,
       "speed": 1,
@@ -642,15 +644,15 @@
         },
         "step": {
           "group": "step",
-          "length": 0.25,
+          "length": 0.5,
           "collision": [
             [
-              -0.5625,
+              -0.75,
               -0.125,
               0,
-              0.5625,
+              0.75,
               0,
-              0.25
+              0.5
             ]
           ]
         },
@@ -865,12 +867,13 @@
           ]
         }
       },
-      "integratedEnds": true
+      "integratedEnds": true,
+      "flipV": true
     },
     {
       "id": "fangsu:escalator_1_5_glass_right",
       "name": "ui.fangsu.escalator.style.1_5_glass_right",
-      "model": "fangsu:escalator/escalator_1_5_detailed.bbmodel",
+      "model": "fangsu:escalator/escalator_1_5_station.bbmodel",
       "width": 1.5,
       "offset": -0.25,
       "speed": 1,
@@ -931,15 +934,15 @@
         },
         "step": {
           "group": "step",
-          "length": 0.25,
+          "length": 0.5,
           "collision": [
             [
-              -0.5625,
+              -0.75,
               -0.125,
               0,
-              0.5625,
+              0.75,
               0,
-              0.25
+              0.5
             ]
           ]
         },
@@ -1154,12 +1157,13 @@
           ]
         }
       },
-      "integratedEnds": true
+      "integratedEnds": true,
+      "flipV": true
     },
     {
       "id": "fangsu:escalator_1_5_metal_left",
       "name": "ui.fangsu.escalator.style.1_5_metal_left",
-      "model": "fangsu:escalator/escalator_1_5_detailed.bbmodel",
+      "model": "fangsu:escalator/escalator_1_5_station.bbmodel",
       "width": 1.5,
       "offset": 0.25,
       "speed": 1,
@@ -1220,15 +1224,15 @@
         },
         "step": {
           "group": "step",
-          "length": 0.25,
+          "length": 0.5,
           "collision": [
             [
-              -0.5625,
+              -0.75,
               -0.125,
               0,
-              0.5625,
+              0.75,
               0,
-              0.25
+              0.5
             ]
           ]
         },
@@ -1443,12 +1447,13 @@
           ]
         }
       },
-      "integratedEnds": true
+      "integratedEnds": true,
+      "flipV": true
     },
     {
       "id": "fangsu:escalator_1_5_metal_right",
       "name": "ui.fangsu.escalator.style.1_5_metal_right",
-      "model": "fangsu:escalator/escalator_1_5_detailed.bbmodel",
+      "model": "fangsu:escalator/escalator_1_5_station.bbmodel",
       "width": 1.5,
       "offset": -0.25,
       "speed": 1,
@@ -1509,15 +1514,15 @@
         },
         "step": {
           "group": "step",
-          "length": 0.25,
+          "length": 0.5,
           "collision": [
             [
-              -0.5625,
+              -0.75,
               -0.125,
               0,
-              0.5625,
+              0.75,
               0,
-              0.25
+              0.5
             ]
           ]
         },
@@ -1732,7 +1737,8 @@
           ]
         }
       },
-      "integratedEnds": true
+      "integratedEnds": true,
+      "flipV": true
     }
   ]
 }

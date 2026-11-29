@@ -1,6 +1,7 @@
 package com.fangsu.escalator;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -63,6 +64,12 @@ public final class EscalatorCollision {
             for (int dz = z; dz < z1; dz++) if (!filled(bits, x, x1, y, dz)) return false;
             return true;
         }
+    }
+
+    public static boolean supportsFootprint(AABB footprint, AABB collision) {
+        return collision.maxY >= footprint.minY && collision.maxY <= footprint.maxY
+                && footprint.maxX > collision.minX && footprint.minX < collision.maxX
+                && footprint.maxZ > collision.minZ && footprint.minZ < collision.maxZ;
     }
 
     public static Map<BlockPos, Cell> build(EscalatorDefinition.Style style, EscalatorGeometry.Path path) {

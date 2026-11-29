@@ -110,7 +110,7 @@ public record EscalatorDefinition(UUID id, int revision, Endpoint start, Endpoin
     }
 
     public record Style(ResourceLocation id, ResourceLocation model, String name, double width, double offset,
-                        double speed, boolean integratedEnds, Map<Part, Module> parts) {
+                        double speed, boolean integratedEnds, boolean flipV, Map<Part, Module> parts) {
         public Style {
             if (name.isBlank() || name.length() > 128 || id.toString().length() > 128
                     || model.toString().length() > 192
@@ -142,6 +142,17 @@ public record EscalatorDefinition(UUID id, int revision, Endpoint start, Endpoin
             }
         }
 
+        public Style withFlipV(boolean flip) {
+            return new Style(id, model, name, width, offset, speed, integratedEnds, flip, parts);
+        }
+
+        public static boolean legacyFlipV(ResourceLocation model) {
+            return model.getNamespace().equals("fangsu") && switch (model.getPath()) {
+                case "escalator/escalator_2_detailed.bbmodel", "escalator/escalator_1_5_detailed.bbmodel" -> true;
+                default -> false;
+            };
+        }
+
         public double firstEndLength() { return integratedEnds ? parts.get(Part.START).length() : 0; }
         public double lastEndLength() { return integratedEnds ? parts.get(Part.END).length() : 0; }
 
@@ -154,6 +165,7 @@ public record EscalatorDefinition(UUID id, int revision, Endpoint start, Endpoin
             tag.putDouble("offset", offset);
             tag.putDouble("speed", speed);
             tag.putBoolean("integratedEnds", integratedEnds);
+            tag.putBoolean("flipV", flipV);
             CompoundTag modules = new CompoundTag();
             parts.forEach((key, part) -> modules.put(key.name(), part.write()));
             tag.put("parts", modules);
@@ -166,9 +178,11 @@ public record EscalatorDefinition(UUID id, int revision, Endpoint start, Endpoin
             for (Part part : Part.values()) {
                 if (modules.contains(part.name(), Tag.TAG_COMPOUND)) parts.put(part, Module.read(modules.getCompound(part.name())));
             }
-            return new Style(new ResourceLocation(tag.getString("id")), new ResourceLocation(tag.getString("model")),
+            ResourceLocation model = new ResourceLocation(tag.getString("model"));
+            return new Style(new ResourceLocation(tag.getString("id")), model,
                     tag.getString("name"), tag.getDouble("width"), tag.getDouble("offset"),
-                    tag.getDouble("speed"), tag.getBoolean("integratedEnds"), parts);
+                    tag.getDouble("speed"), tag.getBoolean("integratedEnds"),
+                    tag.contains("flipV", Tag.TAG_BYTE) ? tag.getBoolean("flipV") : legacyFlipV(model), parts);
         }
     }
 

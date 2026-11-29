@@ -1073,9 +1073,9 @@
   "block.fangsu.escalator_node.desc": "放置时让箭头指向扶梯内部。",
   "block.fangsu.escalator_part": "方速扶梯",
   "item.fangsu.escalator_connector": "扶梯连接器",
-  "item.fangsu.escalator_connector.desc": "依次右键两个节点，再对空气右键打开配置。",
+  "item.fangsu.escalator_connector.desc": "依次右键两个节点。对空气右键配置，Shift+右键直接安装。",
   "ui.fangsu.escalator.first_selected": "已选择起点",
-  "ui.fangsu.escalator.second_selected": "已选择终点。对空气右键打开配置。",
+  "ui.fangsu.escalator.second_selected": "已选择终点。对空气右键配置，Shift+右键直接安装。",
   "ui.fangsu.escalator.cleared": "已清除扶梯节点选择",
   "ui.fangsu.escalator.build_title": "建造扶梯",
   "ui.fangsu.escalator.edit_title": "调整扶梯",
@@ -1120,5 +1120,6 @@
   "block.fangsu.escalator_landing_plate.desc": "可铺在扶梯出入口地面上的薄金属盖板。",
   "ui.fangsu.escalator.force_ready": "创造模式将覆盖 %s 个冲突格和 %s 台重叠扶梯。",
   "ui.fangsu.escalator.resume_build": "手持连接器对空气右键重新打开配置。",
-  "ui.fangsu.escalator.resume_edit": "用扳手右键同一处重新打开配置。"
+  "ui.fangsu.escalator.resume_edit": "用扳手右键同一处重新打开配置。",
+  "ui.fangsu.escalator.flip_v": "翻转贴图 V  %s"
 }

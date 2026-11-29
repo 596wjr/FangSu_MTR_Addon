@@ -2,6 +2,7 @@ package com.fangsu.items;
 
 import com.fangsu.blocks.BlockEscalatorNode;
 import com.fangsu.escalator.EscalatorPackets;
+import com.fangsu.escalator.EscalatorDefinition.Settings;
 import com.fangsu.mappings.ComponentHelper;
 import com.fangsu.utils.RegisterUtil;
 import net.minecraft.core.BlockPos;
@@ -22,6 +23,7 @@ import java.util.List;
 
 public final class ItemEscalatorConnector extends Item {
     private static final String KEY = "fangsuEscalatorNodes";
+    private static final String PRESET = "fangsuEscalatorPreset";
 
     public ItemEscalatorConnector() { super(RegisterUtil.tabProps(new Properties().stacksTo(1))); }
 
@@ -29,6 +31,11 @@ public final class ItemEscalatorConnector extends Item {
         var level = context.getLevel();
         BlockPos pos = context.getClickedPos();
         if (context.getHand() != InteractionHand.MAIN_HAND) return InteractionResult.PASS;
+        if (context.getPlayer() instanceof ServerPlayer player && player.isShiftKeyDown()
+                && selected(level, context.getItemInHand()).size() == 2) {
+            EscalatorPackets.quickInstall(player);
+            return InteractionResult.CONSUME;
+        }
         // 方块点击在这里结束，避免原版把 PASS 再派发为对空气使用。
         if (!(level.getBlockState(pos).getBlock() instanceof BlockEscalatorNode)) {
             return InteractionResult.sidedSuccess(level.isClientSide);
@@ -46,6 +53,7 @@ public final class ItemEscalatorConnector extends Item {
                 player.displayClientMessage(ComponentHelper.translatable("ui.fangsu.escalator.second_selected"), true);
             } else return InteractionResult.CONSUME;
             stack.getOrCreateTag().put(KEY, nodes);
+            if (player.isShiftKeyDown() && selected.size() == 1) EscalatorPackets.quickInstall(player);
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
     }
@@ -55,8 +63,11 @@ public final class ItemEscalatorConnector extends Item {
         if (hand != InteractionHand.MAIN_HAND) return InteractionResultHolder.pass(stack);
         if (player instanceof ServerPlayer actor) {
             if (player.isShiftKeyDown()) {
-                clear(stack);
-                player.displayClientMessage(ComponentHelper.translatable("ui.fangsu.escalator.cleared"), true);
+                if (selected(level, stack).size() == 2) EscalatorPackets.quickInstall(actor);
+                else {
+                    clear(stack);
+                    player.displayClientMessage(ComponentHelper.translatable("ui.fangsu.escalator.cleared"), true);
+                }
             } else EscalatorPackets.openBuild(actor);
         }
         return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);
@@ -73,6 +84,20 @@ public final class ItemEscalatorConnector extends Item {
             case 2 -> List.of(BlockPos.of(positions[0]), BlockPos.of(positions[1]));
             default -> List.of();
         };
+    }
+
+    public static Settings preset(ItemStack stack) {
+        CompoundTag tag = stack.getTag();
+        if (tag == null || !tag.contains(PRESET, net.minecraft.nbt.Tag.TAG_COMPOUND)) return null;
+        try {
+            return Settings.read(tag.getCompound(PRESET));
+        } catch (RuntimeException error) {
+            return null;
+        }
+    }
+
+    public static void remember(ItemStack stack, Settings settings) {
+        stack.getOrCreateTag().put(PRESET, settings.write());
     }
 
     public static void clear(ItemStack stack) {

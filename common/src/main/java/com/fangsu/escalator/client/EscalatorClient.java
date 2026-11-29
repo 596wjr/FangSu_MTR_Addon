@@ -106,7 +106,11 @@ public final class EscalatorClient {
             case "open_build" -> {
                 long[] nodes = message.getLongArray("nodes");
                 if (nodes.length != 2) return;
-                if (draft == null || !draft.matchesBuild(nodes)) draft = new EscalatorScreen(nodes);
+                if (draft == null || !draft.matchesBuild(nodes)) {
+                    var preset = message.contains("preset", Tag.TAG_COMPOUND)
+                            ? EscalatorDefinition.Settings.read(message.getCompound("preset")) : null;
+                    draft = new EscalatorScreen(nodes, preset);
+                }
                 client.setScreen(draft);
             }
             case "open_edit" -> {

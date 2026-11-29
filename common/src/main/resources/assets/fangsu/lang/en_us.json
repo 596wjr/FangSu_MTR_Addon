@@ -1084,9 +1084,9 @@
   "block.fangsu.escalator_node.desc": "Place the arrows facing into the escalator.",
   "block.fangsu.escalator_part": "FangSu escalator",
   "item.fangsu.escalator_connector": "Escalator connector",
-  "item.fangsu.escalator_connector.desc": "Right-click two nodes, then right-click the air to configure.",
+  "item.fangsu.escalator_connector.desc": "Right-click both nodes. Right-click air to configure, or Shift+right-click to install immediately.",
   "ui.fangsu.escalator.first_selected": "First node selected",
-  "ui.fangsu.escalator.second_selected": "Second node selected. Right-click the air to configure.",
+  "ui.fangsu.escalator.second_selected": "Second node selected. Right-click air to configure, or Shift+right-click to install.",
   "ui.fangsu.escalator.cleared": "Escalator selection cleared",
   "ui.fangsu.escalator.build_title": "Build escalator",
   "ui.fangsu.escalator.edit_title": "Edit escalator",
@@ -1131,5 +1131,6 @@
   "block.fangsu.escalator_landing_plate.desc": "Thin stainless steel access plate for escalator entrances and exits.",
   "ui.fangsu.escalator.force_ready": "Creative placement will replace %s occupied cells and %s overlapping escalators.",
   "ui.fangsu.escalator.resume_build": "Right-click air with the connector to reopen.",
-  "ui.fangsu.escalator.resume_edit": "Right-click the same part with the wrench to reopen."
+  "ui.fangsu.escalator.resume_edit": "Right-click the same part with the wrench to reopen.",
+  "ui.fangsu.escalator.flip_v": "Flip texture V  %s"
 }

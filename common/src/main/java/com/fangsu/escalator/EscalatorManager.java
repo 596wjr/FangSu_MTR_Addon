@@ -12,6 +12,7 @@ import com.fangsu.platform.PlatformBlockSnapshot;
 import com.fangsu.platform.PlatformPlacementPolicy;
 import dev.architectury.event.events.common.TickEvent;
 import net.minecraft.core.BlockPos;
+import net.minecraft.util.Mth;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -19,6 +20,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -179,7 +181,10 @@ public final class EscalatorManager {
         Set<Long> cells = new HashSet<>();
         for (BlockPos pos : plan.cells().keySet()) cells.add(pos.asLong());
         EscalatorData.get(level).put(committed, cells, plan.path());
-        if (plan.previous() == null) ItemEscalatorConnector.clear(player.getMainHandItem());
+        if (plan.previous() == null) {
+            ItemEscalatorConnector.remember(player.getMainHandItem(), committed.settings());
+            ItemEscalatorConnector.clear(player.getMainHandItem());
+        }
         EscalatorPackets.publish(level, committed);
     }
 
@@ -375,26 +380,58 @@ public final class EscalatorManager {
         //#else
         //$$ boolean grounded = player.isOnGround();
         //#endif
-        if (!grounded || player.isSpectator() || player.isPassenger() || player.getAbilities().flying) return;
+        if (player.isSpectator() || player.isPassenger() || player.getAbilities().flying
+                || !grounded && player.getDeltaMovement().y > 0.01) return;
+
         Vec3 feet = player.position();
-        BlockPos under = new BlockPos((int) Math.floor(feet.x), (int) Math.floor(feet.y - 0.0625), (int) Math.floor(feet.z));
+        AABB body = player.getBoundingBox();
+        // 上坡时，玩家的前脚会先被较高的碰撞体支撑，不能只查中心点下方的格子。
+        AABB footprint = new AABB(body.minX + 0.001, feet.y - 0.075, body.minZ + 0.001,
+                body.maxX - 0.001, feet.y + 0.015, body.maxZ - 0.001);
         Level level = player.getCommandSenderWorld();
-        if (!(level.getBlockEntity(under) instanceof BlockEntityEscalatorPart cell)) return;
-        UUID owner = cell.support(feet);
-        if (owner == null) return;
-        Ride ride = lookup.apply(owner);
-        if (ride == null) return;
-        var settings = ride.definition().settings();
+        Set<UUID> owners = new HashSet<>();
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (int x = Mth.floor(footprint.minX); x <= Mth.floor(footprint.maxX); x++) {
+            for (int z = Mth.floor(footprint.minZ); z <= Mth.floor(footprint.maxZ); z++) {
+                // 顶面恰好在整数高度时，碰撞盒属于下一格下方。
+                for (int y = Mth.floor(footprint.minY - 0.0001); y <= Mth.floor(footprint.maxY); y++) {
+                    pos.set(x, y, z);
+                    if (level.hasChunkAt(pos) && level.getBlockEntity(pos) instanceof BlockEntityEscalatorPart cell) {
+                        cell.collectSupports(footprint, owners);
+                    }
+                }
+            }
+        }
+
+        Ride support = null;
+        UUID owner = null;
+        double d = 0;
+        double distance = Double.POSITIVE_INFINITY;
+        for (UUID id : owners) {
+            Ride ride = lookup.apply(id);
+            if (ride == null) continue;
+            double at = ride.path().closest(feet);
+            var frame = ride.path().sample(at);
+            Vec3 relative = feet.subtract(frame.center());
+            if (Math.abs(relative.y) > 0.48
+                    || Math.abs(relative.dot(frame.right())) > ride.definition().settings().style().width() / 2) continue;
+            double error = relative.lengthSqr();
+            if (error < distance || error == distance && id.compareTo(owner) < 0) {
+                support = ride;
+                owner = id;
+                distance = error;
+                d = at;
+            }
+        }
+        if (support == null) return;
+        var settings = support.definition().settings();
         if (settings.motion() == EscalatorDefinition.Motion.STOPPED) return;
-        double d = ride.path().closest(feet);
-        var frame = ride.path().sample(d);
-        Vec3 relative = feet.subtract(frame.center());
-        if (Math.abs(relative.y) > 0.25 || Math.abs(relative.dot(frame.right())) > settings.style().width() / 2) return;
         double next = d + settings.motion().sign * settings.style().speed() / 20;
-        Vec3 step = ride.path().sample(next).center().subtract(frame.center());
+        Vec3 step = support.path().sample(next).center().subtract(support.path().sample(d).center());
         if (step.horizontalDistanceSqr() > 1e-8) {
-            Vec3 horizontal = new Vec3(step.x, 0, step.z);
-            player.move(net.minecraft.world.entity.MoverType.SELF, horizontal);
+            // 向下探测接触面，保留原版踏步抬升和下坡贴地判定。
+            double down = Math.min(-0.125, step.y - 0.125);
+            player.move(net.minecraft.world.entity.MoverType.SELF, new Vec3(step.x, down, step.z));
         }
     }
 }

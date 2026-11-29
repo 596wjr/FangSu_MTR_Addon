@@ -3,6 +3,7 @@ package com.fangsu.escalator;
 import com.fangsu.blockEntities.BlockEntityEscalatorPart;
 import com.fangsu.client.ClientHooks;
 import com.fangsu.mappings.ComponentHelper;
+import com.fangsu.items.ItemEscalatorConnector;
 import dev.architectury.event.events.common.PlayerEvent;
 import dev.architectury.networking.NetworkManager;
 import io.netty.buffer.Unpooled;
@@ -68,7 +69,24 @@ public final class EscalatorPackets {
             var nodes = EscalatorManager.nodes(player);
             CompoundTag result = packet("open_build");
             result.putLongArray("nodes", nodes.stream().mapToLong(BlockPos::asLong).toArray());
+            var preset = ItemEscalatorConnector.preset(player.getMainHandItem());
+            if (preset != null) result.put("preset", preset.write());
             send(player, result);
+        } catch (IllegalArgumentException error) {
+            tell(player, reason(error));
+        }
+    }
+
+    public static void quickInstall(ServerPlayer player) {
+        try {
+            beginPlanning(player);
+            var preset = ItemEscalatorConnector.preset(player.getMainHandItem());
+            if (preset == null) preset = EscalatorStyleJson.quickDefault();
+            var plan = EscalatorManager.preview(player, BlockPos.ZERO, null, preset);
+            EscalatorManager.confirm(player, plan);
+            // 通知客户端丢弃原有草稿，即使界面没有打开。
+            send(player, packet("applied"));
+            player.displayClientMessage(ComponentHelper.translatable("ui.fangsu.escalator.applied"), true);
         } catch (IllegalArgumentException error) {
             tell(player, reason(error));
         }
@@ -127,14 +145,17 @@ public final class EscalatorPackets {
         }
     }
 
-    private static EscalatorManager.Plan prepare(ServerPlayer player, CompoundTag request) {
-        ServerLevel level = level(player);
-        long tick = level.getGameTime();
+    private static void beginPlanning(ServerPlayer player) {
+        long tick = level(player).getGameTime();
         UUID playerId = player.getUUID();
         Long previous = PREVIEW_TICKS.get(playerId);
         if (previous != null && tick >= previous && tick - previous < 10) throw new IllegalArgumentException("busy");
         PREVIEW_TICKS.put(playerId, tick);
         PREVIEWS.remove(playerId);
+    }
+
+    private static EscalatorManager.Plan prepare(ServerPlayer player, CompoundTag request) {
+        beginPlanning(player);
         UUID id = request.hasUUID("id") ? request.getUUID("id") : null;
         var settings = EscalatorDefinition.Settings.read(request.getCompound("settings"));
         var plan = EscalatorManager.preview(player, BlockPos.of(request.getLong("pos")), id, settings);

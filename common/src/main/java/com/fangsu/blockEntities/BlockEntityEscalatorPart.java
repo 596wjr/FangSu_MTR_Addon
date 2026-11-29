@@ -12,6 +12,7 @@ import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.Shapes;
@@ -20,6 +21,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 public final class BlockEntityEscalatorPart extends BlockEntity {
@@ -52,17 +54,17 @@ public final class BlockEntityEscalatorPart extends BlockEntity {
         return id;
     }
 
-    public UUID support(Vec3 feet) {
-        double x = feet.x - worldPosition.getX();
-        double y = feet.y - worldPosition.getY();
-        double z = feet.z - worldPosition.getZ();
+    public void collectSupports(AABB footprint, Set<UUID> result) {
+        AABB local = footprint.move(-worldPosition.getX(), -worldPosition.getY(), -worldPosition.getZ());
         for (var entry : individual.entrySet()) {
+            if (result.contains(entry.getKey())) continue;
             for (var box : entry.getValue().toAabbs()) {
-                if (x >= box.minX && x < box.maxX && z >= box.minZ && z < box.maxZ
-                        && y >= box.maxY - 0.02 && y <= box.maxY + 0.07) return entry.getKey();
+                if (EscalatorCollision.supportsFootprint(local, box)) {
+                    result.add(entry.getKey());
+                    break;
+                }
             }
         }
-        return null;
     }
 
     public void configure(Map<UUID, Member> updated) {
