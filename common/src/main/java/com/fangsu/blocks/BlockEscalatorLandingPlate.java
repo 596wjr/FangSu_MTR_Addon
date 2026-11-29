@@ -18,7 +18,9 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 public final class BlockEscalatorLandingPlate extends Block {
     private static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
-    private static final VoxelShape PLATE = box(0, 0, 0, 16, EscalatorDefinition.LANDING_PLATE_THICKNESS * 16, 16);
+    private static final double SURFACE = EscalatorDefinition.LANDING_PLATE_SURFACE;
+    private static final VoxelShape PLATE = box(0, (SURFACE - EscalatorDefinition.LANDING_PLATE_THICKNESS) * 16,
+            0, 16, SURFACE * 16, 16);
 
     public BlockEscalatorLandingPlate() {
         super(BlockBehaviour.Properties.of(

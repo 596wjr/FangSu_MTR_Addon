@@ -17,6 +17,7 @@ public record EscalatorDefinition(UUID id, int revision, Endpoint start, Endpoin
                                   long phaseTick, double phaseOffset) {
     public static final int VERSION = 1;
     public static final double DEFAULT_LANDING_LENGTH = 1.5;
+    public static final double LANDING_PLATE_SURFACE = 0.01;
     public static final double LANDING_PLATE_THICKNESS = 0.01;
 
     public enum Part { BODY, STEP, HANDRAIL, START, END, RAMP }
@@ -32,10 +33,15 @@ public record EscalatorDefinition(UUID id, int revision, Endpoint start, Endpoin
         }
     }
 
-    public record Endpoint(BlockPos pos, int rotation) {
+    public record Endpoint(BlockPos pos, int rotation, double groundOffset, boolean floorResolved) {
+        public Endpoint(BlockPos pos, int rotation) {
+            this(pos, rotation, 0, false);
+        }
+
         public Endpoint {
             if (rotation < 0 || rotation >= 16) throw new IllegalArgumentException("rotation");
             pos = pos.immutable();
+            bounds(groundOffset, -1, 0);
         }
 
         public Vec3 direction() {
@@ -47,11 +53,13 @@ public record EscalatorDefinition(UUID id, int revision, Endpoint start, Endpoin
             CompoundTag tag = new CompoundTag();
             tag.putLong("pos", pos.asLong());
             tag.putInt("yaw", rotation);
+            if (floorResolved) tag.putDouble("groundOffset", groundOffset);
             return tag;
         }
 
         public static Endpoint read(CompoundTag tag) {
-            return new Endpoint(BlockPos.of(tag.getLong("pos")), tag.getInt("yaw"));
+            return new Endpoint(BlockPos.of(tag.getLong("pos")), tag.getInt("yaw"), tag.getDouble("groundOffset"),
+                    tag.contains("groundOffset", Tag.TAG_DOUBLE));
         }
     }
 
@@ -148,6 +156,12 @@ public record EscalatorDefinition(UUID id, int revision, Endpoint start, Endpoin
 
         public double firstEndLength() { return integratedEnds ? parts.get(Part.START).length() : 0; }
         public double lastEndLength() { return integratedEnds ? parts.get(Part.END).length() : 0; }
+
+        public boolean hasStationFloor() {
+            return integratedEnds && model.getNamespace().equals("fangsu")
+                    && (model.getPath().equals("escalator/escalator_2_station.bbmodel")
+                    || model.getPath().equals("escalator/escalator_1_5_station.bbmodel"));
+        }
 
         public CompoundTag write() {
             CompoundTag tag = new CompoundTag();

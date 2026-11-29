@@ -149,6 +149,14 @@ public final class EscalatorPackets {
                     send(player, packet("applied"));
                 }
                 case "definition" -> definition(player, request);
+                case "remove_fill" -> {
+                    BlockPos pos = BlockPos.of(request.getLong("pos"));
+                    if (EscalatorManager.close(player, pos, 8) && level.hasChunkAt(pos)
+                            && level.getBlockEntity(pos) instanceof BlockEntityEscalatorPart part
+                            && com.fangsu.blocks.BlockEscalatorPart.targetsFinish(player, part)) {
+                        com.fangsu.blocks.BlockEscalatorPart.removeFinish(player, part);
+                    }
+                }
                 case "remove", "motion" -> {
                     UUID id = request.getUUID("id");
                     BlockPos pos = BlockPos.of(request.getLong("pos"));

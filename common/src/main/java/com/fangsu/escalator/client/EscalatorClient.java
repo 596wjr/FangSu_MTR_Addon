@@ -57,6 +57,7 @@ public final class EscalatorClient {
     public static void reload(ResourceManager manager) {
         EscalatorRenderer.clear();
         EscalatorStyleRegistry.reload(manager);
+        EscalatorFinishRenderer.reload();
     }
 
     private static void checkWorld(ClientLevel next) {
@@ -64,6 +65,7 @@ public final class EscalatorClient {
         world = next;
         MEMBERS.clear();
         INSTANCES.clear();
+        EscalatorFinishRenderer.newWorld();
         draft = null;
         cameraRide = null;
         previousCameraOffset = cameraOffset = 0;
@@ -73,6 +75,7 @@ public final class EscalatorClient {
     private static void cellChanged(BlockEntityEscalatorPart part) {
         if (!(part.getLevel() instanceof ClientLevel level) || level != Minecraft.getInstance().level) return;
         checkWorld(level);
+        EscalatorFinishRenderer.update(part);
         BlockPos pos = part.getBlockPos();
         var before = MEMBERS.getOrDefault(pos, Map.of());
         var after = part.isRemoved() ? Map.<UUID, BlockEntityEscalatorPart.Member>of() : part.members();

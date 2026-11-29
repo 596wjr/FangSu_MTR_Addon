@@ -12,9 +12,11 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 import java.util.Arrays;
 import java.util.BitSet;
+import java.lang.ref.WeakReference;
 import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.WeakHashMap;
 
 import static com.fangsu.escalator.EscalatorDefinition.Part;
 
@@ -22,16 +24,17 @@ public final class EscalatorCollision {
     private static final int GRID = 16;
     private static final int PLANE = GRID * GRID;
     private static final int VOLUME = PLANE * GRID;
-    private static final int ENCODED_VOLUME = VOLUME + PLANE;
+    private static final int ENCODED_VOLUME = 2 * VOLUME;
     private static final int RUN_BITS = 13;
     private static final int RUN_MASK = (1 << RUN_BITS) - 1;
     private static final double[] AXIS = new double[GRID + 1];
-    private static final double[] PLATE_AXIS = new double[GRID + 2];
+    private static final double[] PLATE_AXIS = new double[2 * GRID + 1];
 
     static {
-        for (int i = 0; i <= GRID; i++) AXIS[i] = i / (double) GRID;
-        PLATE_AXIS[1] = EscalatorDefinition.LANDING_PLATE_THICKNESS;
-        System.arraycopy(AXIS, 1, PLATE_AXIS, 2, GRID);
+        for (int i = 0; i <= GRID; i++) {
+            AXIS[i] = PLATE_AXIS[2 * i] = i / (double) GRID;
+            if (i < GRID) PLATE_AXIS[2 * i + 1] = AXIS[i] + EscalatorDefinition.LANDING_PLATE_THICKNESS;
+        }
     }
     private static final double EPSILON = 1e-7;
     public static final int CELL_LIMIT = 4096;
@@ -45,9 +48,10 @@ public final class EscalatorCollision {
     }
 
     public static final class Cell {
+        private static final Map<BitSet, WeakReference<Cell>> DECODED = new WeakHashMap<>();
         private final BitSet bits;
-        private VoxelShape shape;
-        private List<AABB> supportBoxes;
+        private volatile VoxelShape shape;
+        private volatile List<AABB> supportBoxes;
 
         private Cell(BitSet bits) { this.bits = bits; }
 
@@ -62,14 +66,25 @@ public final class EscalatorCollision {
                     if (end > ENCODED_VOLUME || end <= start) throw new IllegalArgumentException("escalator cell");
                     bits.set(start, end);
                 }
-                return new Cell(bits);
+                return share(bits);
             }
             return read(tag.getLongArray("shape"));
         }
 
         public static Cell read(long[] data) {
             if (data.length > ENCODED_VOLUME / Long.SIZE) throw new IllegalArgumentException("escalator cell");
-            return new Cell(BitSet.valueOf(data));
+            return share(BitSet.valueOf(data));
+        }
+
+        private static synchronized Cell share(BitSet bits) {
+            WeakReference<Cell> reference = DECODED.get(bits);
+            Cell cell = reference == null ? null : reference.get();
+            if (cell != null) return cell;
+            // replace the weak key as well so it lives for as long as the new Cell
+            DECODED.remove(bits);
+            cell = new Cell(bits);
+            DECODED.put(bits, new WeakReference<>(cell));
+            return cell;
         }
 
         public void write(CompoundTag tag) {
@@ -78,6 +93,10 @@ public final class EscalatorCollision {
             int size = 0;
             for (int start = bits.nextSetBit(0); start >= 0 && size < runs.length; ) {
                 int end = bits.nextClearBit(start);
+                if (end - start > RUN_MASK) {
+                    tag.putLongArray("shape", words);
+                    return;
+                }
                 runs[size++] = (start << RUN_BITS) | (end - start);
                 start = bits.nextSetBit(end);
             }
@@ -130,20 +149,20 @@ public final class EscalatorCollision {
                 fill.andNot(cell.bits);
                 for (int i = cell.bits.nextSetBit(VOLUME); i >= 0; i = cell.bits.nextSetBit(i + 1)) fill.clear(i - VOLUME);
             }
-            return new Cell(fill);
+            return share(fill);
         }
 
         private static VoxelShape gridShape(BitSet bits) {
             if (bits.isEmpty()) return Shapes.empty();
             boolean hasPlate = bits.length() > VOLUME;
-            var grid = new BitSetDiscreteVoxelShape(GRID, hasPlate ? GRID + 1 : GRID, GRID);
+            var grid = new BitSetDiscreteVoxelShape(GRID, hasPlate ? 2 * GRID : GRID, GRID);
             for (int i = bits.nextSetBit(0); i >= 0 && i < VOLUME; i = bits.nextSetBit(i + 1)) {
                 int x = i % GRID, y = i / PLANE, z = i / GRID % GRID;
-                if (hasPlate && y == 0) grid.fill(x, 0, z);
-                grid.fill(x, y + (hasPlate ? 1 : 0), z);
+                if (hasPlate) grid.fill(x, 2 * y + 1, z);
+                grid.fill(x, hasPlate ? 2 * y : y, z);
             }
             for (int i = bits.nextSetBit(VOLUME); i >= 0; i = bits.nextSetBit(i + 1)) {
-                grid.fill(i % GRID, 0, i / GRID % GRID);
+                grid.fill(i % GRID, 2 * ((i - VOLUME) / PLANE), i / GRID % GRID);
             }
             return new GridShape(grid, hasPlate);
         }
@@ -229,7 +248,7 @@ public final class EscalatorCollision {
         }
 
         void fill(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
-            boolean thinPlate = Math.abs(minY - Math.rint(minY)) < EPSILON
+            boolean thinPlate = Math.abs(minY * GRID - Math.rint(minY * GRID)) < EPSILON
                     && Math.abs(maxY - minY - EscalatorDefinition.LANDING_PLATE_THICKNESS) < EPSILON;
             int x0 = low(minX), y0 = low(minY), z0 = low(minZ);
             int x1 = high(maxX), y1 = high(maxY), z1 = high(maxZ);

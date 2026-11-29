@@ -24,6 +24,7 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.PushReaction;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -78,16 +79,8 @@ public final class BlockEscalatorPart extends Block implements EntityBlock {
 
     private static InteractionResult finish(Level level, BlockPos pos, Player player, BlockHitResult hit, ItemStack held) {
         if (!(level.getBlockEntity(pos) instanceof BlockEntityEscalatorPart part)) return InteractionResult.PASS;
-        if (held.isEmpty() && player.isShiftKeyDown() && part.finish() != null) {
-            if (player instanceof ServerPlayer actor && level instanceof ServerLevel server
-                    && PlatformPlacementPolicy.accessible(server, actor, pos)) {
-                var previous = part.finish();
-                part.configure(part.members(), null);
-                if (previous.paid()) {
-                    ItemStack refund = new ItemStack(previous.material().getBlock());
-                    if (!actor.getInventory().add(refund)) actor.drop(refund, false);
-                }
-            }
+        if (held.isEmpty() && part.hitsFinish(player.getEyePosition(), finishRayEnd(player, hit))) {
+            if (player instanceof ServerPlayer actor) removeFinish(actor, part);
             return InteractionResult.sidedSuccess(level.isClientSide);
         }
         if (part.finish() != null || hit.getDirection() != Direction.DOWN || !(held.getItem() instanceof BlockItem item)) {
@@ -112,6 +105,28 @@ public final class BlockEscalatorPart extends Block implements EntityBlock {
             if (!player.isCreative()) held.shrink(1);
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
+    }
+
+    public static boolean targetsFinish(Player player, BlockEntityEscalatorPart part) {
+        double reach = player.getAbilities().instabuild ? 5 : 4.5;
+        return part.finish() != null && player.pick(reach, 1, false) instanceof BlockHitResult hit
+                && hit.getBlockPos().equals(part.getBlockPos())
+                && part.hitsFinish(player.getEyePosition(), finishRayEnd(player, hit));
+    }
+
+    public static void removeFinish(ServerPlayer actor, BlockEntityEscalatorPart part) {
+        var previous = part.finish();
+        if (previous == null || !(part.getLevel() instanceof ServerLevel server)
+                || !PlatformPlacementPolicy.accessible(server, actor, part.getBlockPos())) return;
+        part.configure(part.members(), null);
+        if (previous.paid()) {
+            ItemStack refund = new ItemStack(previous.material().getBlock());
+            if (!actor.getInventory().add(refund)) actor.drop(refund, false);
+        }
+    }
+
+    private static Vec3 finishRayEnd(Player player, BlockHitResult hit) {
+        return hit.getLocation().add(player.getLookAngle().scale(0.03125));
     }
 
     private static boolean isBrush(ItemStack stack) {

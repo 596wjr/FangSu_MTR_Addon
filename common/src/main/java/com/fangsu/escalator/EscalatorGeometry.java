@@ -118,6 +118,12 @@ public final class EscalatorGeometry {
 
     public static Path plan(EscalatorDefinition definition) {
         var settings = definition.settings();
+        var style = settings.style();
+        double first = settings.first(), last = settings.last();
+        if (style.hasStationFloor()) {
+            if (definition.start().floorResolved()) first = Math.max(first, style.firstEndLength());
+            if (definition.end().floorResolved()) last = Math.max(last, style.lastEndLength());
+        }
         Vec3 forward = definition.start().direction();
         Vec3 finish = definition.end().direction().scale(-1);
         Vec3 start = anchor(definition.start(), forward, settings.style());
@@ -132,8 +138,8 @@ public final class EscalatorGeometry {
         }
         Vec3 startXZ = new Vec3(start.x, 0, start.z);
         Vec3 endXZ = new Vec3(end.x, 0, end.z);
-        Vec3 a = startXZ.add(forward.scale(settings.first()));
-        Vec3 b = endXZ.subtract(finish.scale(settings.last()));
+        Vec3 a = startXZ.add(forward.scale(first));
+        Vec3 b = endXZ.subtract(finish.scale(last));
         double chord = a.distanceTo(b);
         if (chord < 0.5 || b.subtract(a).dot(endXZ.subtract(startXZ)) < 0) {
             throw new IllegalArgumentException("space");
@@ -146,23 +152,23 @@ public final class EscalatorGeometry {
         if (middle == null) throw new IllegalArgumentException("curve");
         double curveLength = middle.get(middle.size() - 1).distance();
         Profile profile = Profile.of(curveLength, end.y - start.y);
-        if (curveLength + settings.first() + settings.last() > MAX_SPAN * 1.5) {
+        if (curveLength + first + last > MAX_SPAN * 1.5) {
             throw new IllegalArgumentException("space");
         }
 
         List<Planar> points = new ArrayList<>();
-        line(points, startXZ, forward, settings.first(), 0, false);
-        for (Planar p : middle) points.add(new Planar(p.point(), p.tangent(), settings.first() + p.distance()));
-        line(points, b, finish, settings.last(), settings.first() + curveLength, true);
+        line(points, startXZ, forward, first, 0, false);
+        for (Planar p : middle) points.add(new Planar(p.point(), p.tangent(), first + p.distance()));
+        line(points, b, finish, last, first + curveLength, true);
         if (crosses(points, settings.style().width())) throw new IllegalArgumentException("curve");
         Frame[] frames = new Frame[points.size()];
         double[] distances = new double[points.size()];
-        double[] boundaries = {settings.first(), settings.first() + profile.transition(),
-                settings.first() + curveLength - profile.transition(), settings.first() + curveLength};
+        double[] boundaries = {first, first + profile.transition(),
+                first + curveLength - profile.transition(), first + curveLength};
         double[] seams = new double[boundaries.length];
         for (int i = 0; i < frames.length; i++) {
             Planar point = points.get(i);
-            double s = point.distance() - settings.first();
+            double s = point.distance() - first;
             frames[i] = frame(point.point().add(0, start.y + profile.height(s), 0),
                     point.tangent().add(0, profile.slope(s), 0), settings.style().verticalSections());
             if (i == 0) continue;
@@ -209,7 +215,9 @@ public final class EscalatorGeometry {
 
     private static Vec3 anchor(EscalatorDefinition.Endpoint endpoint, Vec3 forward, EscalatorDefinition.Style style) {
         var pos = endpoint.pos();
-        return new Vec3(pos.getX() + 0.5, pos.getY() + style.landingHeight(), pos.getZ() + 0.5)
+        boolean groundedFloor = style.hasStationFloor() && endpoint.floorResolved();
+        double height = groundedFloor ? endpoint.groundOffset() + EscalatorDefinition.LANDING_PLATE_SURFACE : style.landingHeight();
+        return new Vec3(pos.getX() + 0.5, pos.getY() + height, pos.getZ() + 0.5)
                 .add(UP.cross(forward).scale(style.offset()));
     }
 

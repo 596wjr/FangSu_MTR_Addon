@@ -5,6 +5,7 @@ import com.fangsu.blockEntities.BlockEntityEscalatorPart;
 import com.fangsu.blockEntities.BlockEntityEscalatorPart.Member;
 import com.fangsu.blockEntities.BlockEntityEscalatorPart.Finish;
 import com.fangsu.blocks.BlockEscalatorNode;
+import com.fangsu.blocks.BlockEscalatorPart;
 import com.fangsu.blocks.ModBlocks;
 import com.fangsu.items.ItemEscalatorConnector;
 import com.fangsu.items.ModItems;
@@ -12,12 +13,15 @@ import com.fangsu.mappings.ComponentHelper;
 import com.fangsu.platform.PlatformBlockSnapshot;
 import com.fangsu.platform.PlatformPlacementPolicy;
 import dev.architectury.event.events.common.TickEvent;
+import dev.architectury.event.events.common.InteractionEvent;
+import dev.architectury.event.EventResult;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -49,7 +53,7 @@ public final class EscalatorManager {
             var path = EscalatorGeometry.plan(definition);
             var cells = EscalatorCollision.build(definition.settings().style(), path);
             if (cells.isEmpty()) throw new IllegalArgumentException("volume");
-            cells.values().forEach(EscalatorCollision.Cell::supportBoxes);
+            cells.values().forEach(EscalatorCollision.Cell::shape);
             return new Plan(level, UUID.randomUUID(), tick + 1200, target, previous, definition, path, cells);
         }
     }
@@ -66,6 +70,21 @@ public final class EscalatorManager {
     private EscalatorManager() { }
 
     public static void init() {
+        InteractionEvent.LEFT_CLICK_BLOCK.register((player, hand, pos, face) -> {
+            if (hand != InteractionHand.MAIN_HAND || player.isSpectator()) return EventResult.pass();
+            var level = player.getCommandSenderWorld();
+            if (!(level.getBlockEntity(pos) instanceof BlockEntityEscalatorPart part)
+                    || !BlockEscalatorPart.targetsFinish(player, part)) return EventResult.pass();
+            if (level.isClientSide) {
+                CompoundTag request = new CompoundTag();
+                request.putString("dimension", level.dimension().location().toString());
+                request.putLong("pos", pos.asLong());
+                EscalatorPackets.request("remove_fill", request);
+            } else if (player instanceof ServerPlayer actor) {
+                BlockEscalatorPart.removeFinish(actor, part);
+            }
+            return EventResult.interruptFalse();
+        });
         TickEvent.SERVER_POST.register(server -> {
             int size = Math.min(LOADED.size(), 1024);
             for (int i = 0; i < size; i++) {
@@ -101,14 +120,50 @@ public final class EscalatorManager {
         EscalatorDefinition definition;
         if (group == null) {
             List<BlockPos> selected = nodes(player);
-            var start = BlockEscalatorNode.endpoint(level.getBlockState(selected.get(0)), selected.get(0));
-            var end = BlockEscalatorNode.endpoint(level.getBlockState(selected.get(1)), selected.get(1));
+            var start = nodeEndpoint(level, selected.get(0), settings.style(), true);
+            var end = nodeEndpoint(level, selected.get(1), settings.style(), false);
             definition = new EscalatorDefinition(UUID.randomUUID(), 1, start, end, settings, level.getGameTime(), 0);
         } else {
             previous = editTarget(player, target, group);
-            definition = previous.definition().withSettings(settings, level.getGameTime());
+            var old = previous.definition().withSettings(settings, level.getGameTime());
+            var start = resolveFloor(level, old.start(), settings.style(), true);
+            var end = resolveFloor(level, old.end(), settings.style(), false);
+            definition = new EscalatorDefinition(old.id(), old.revision(), start, end, settings, old.phaseTick(), old.phaseOffset());
         }
         return new Planning(level, level.getGameTime(), target, previous, definition);
+    }
+
+    private static EscalatorDefinition.Endpoint nodeEndpoint(ServerLevel level, BlockPos pos, EscalatorDefinition.Style style, boolean start) {
+        return resolveFloor(level, BlockEscalatorNode.endpoint(level.getBlockState(pos), pos), style, start);
+    }
+
+    private static EscalatorDefinition.Endpoint resolveFloor(ServerLevel level, EscalatorDefinition.Endpoint endpoint,
+                                                            EscalatorDefinition.Style style, boolean start) {
+        if (!style.hasStationFloor()) return endpoint;
+        BlockPos pos = endpoint.pos();
+        Vec3 inward = endpoint.direction();
+        Vec3 right = new Vec3(inward.z, 0, -inward.x).scale(start ? style.offset() : -style.offset());
+        double edge = 0.65 / Math.max(Math.abs(inward.x), Math.abs(inward.z));
+        Vec3 approach = Vec3.atCenterOf(pos).add(right).subtract(inward.scale(edge));
+        double top = floorAt(level, approach.x, pos.getY() - 1, approach.z);
+        if (top == 0) top = floorAt(level, pos.getX() + 0.5, pos.getY() - 1, pos.getZ() + 0.5);
+        double offset = top > 0 ? top - 1 : endpoint.groundOffset();
+        return new EscalatorDefinition.Endpoint(pos, endpoint.rotation(), offset, true);
+    }
+
+    private static double floorAt(ServerLevel level, double x, int y, double z) {
+        BlockPos pos = new BlockPos(Mth.floor(x), y, Mth.floor(z));
+        if (!level.hasChunkAt(pos)) return 0;
+        BlockState state = level.getBlockState(pos);
+        if (state.isAir() || state.is(ModBlocks.BLOCK_ESCALATOR_PART.get())) return 0;
+        double localX = x - pos.getX(), localZ = z - pos.getZ();
+        double top = 0;
+        for (AABB box : state.getCollisionShape(level, pos).toAabbs()) {
+            if (box.maxY <= 1 && localX >= box.minX && localX <= box.maxX && localZ >= box.minZ && localZ <= box.maxZ) {
+                top = Math.max(top, box.maxY);
+            }
+        }
+        return top;
     }
 
     static Placement placement(ServerPlayer player, Plan plan) {
@@ -162,8 +217,8 @@ public final class EscalatorManager {
         if (plan.previous() == null) {
             List<BlockPos> selected = nodes(player);
             if (!selected.equals(List.of(definition.start().pos(), definition.end().pos()))
-                    || !BlockEscalatorNode.endpoint(level.getBlockState(selected.get(0)), selected.get(0)).equals(definition.start())
-                    || !BlockEscalatorNode.endpoint(level.getBlockState(selected.get(1)), selected.get(1)).equals(definition.end())) {
+                    || !nodeEndpoint(level, selected.get(0), definition.settings().style(), true).equals(definition.start())
+                    || !nodeEndpoint(level, selected.get(1), definition.settings().style(), false).equals(definition.end())) {
                 throw new IllegalArgumentException("stale");
             }
         } else if (editTarget(player, plan.target(), definition.id()) != plan.previous()) {
@@ -175,7 +230,8 @@ public final class EscalatorManager {
         final EscalatorDefinition committed = plan.previous() == null
                 ? new EscalatorDefinition(definition.id(), 1, definition.start(), definition.end(),
                         definition.settings(), level.getGameTime(), 0)
-                : plan.previous().definition().withSettings(definition.settings(), level.getGameTime());
+                : new EscalatorDefinition(definition.id(), definition.revision(), definition.start(), definition.end(),
+                        definition.settings(), level.getGameTime(), plan.previous().definition().phase(level.getGameTime()));
         Set<BlockPos> consume = plan.previous() == null ? Set.of(definition.start().pos(), definition.end().pos()) : Set.of();
         mutate(level, placement.occupied(), committed.id(), plan.cells(), committed.revision(), consume, placement.displaced());
         for (UUID id : placement.displaced()) {

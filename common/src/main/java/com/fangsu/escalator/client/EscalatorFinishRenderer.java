@@ -4,62 +4,117 @@ import com.fangsu.blockEntities.BlockEntityEscalatorPart;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.Sheets;
-import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.WeakHashMap;
 
-public final class EscalatorFinishRenderer implements BlockEntityRenderer<BlockEntityEscalatorPart> {
+final class EscalatorFinishRenderer {
     private static final int GRID = 16;
+    private static final float SIDE_INSET = 0.006F;
+    private static final Direction[] DIRECTIONS = Direction.values();
+    private static final Map<BlockPos, Fill> FILLS = new HashMap<>();
     private static final Map<VoxelShape, List<Face>> SURFACES = new WeakHashMap<>();
 
     private record Face(Direction direction, int plane, int u0, int v0, int u1, int v1) { }
     private record Material(TextureAtlasSprite sprite, int tint) { }
 
-    @Override public void render(BlockEntityEscalatorPart part, float partialTick, PoseStack poses,
-                                 MultiBufferSource buffers, int light, int overlay) {
+    private static final class Fill {
+        final VoxelShape shape;
+        final BlockState state;
+        final AABB bounds;
+        Material[] materials;
+
+        Fill(BlockPos pos, VoxelShape shape, BlockState state) {
+            this.shape = shape;
+            this.state = state;
+            this.bounds = new AABB(pos);
+        }
+    }
+
+    private EscalatorFinishRenderer() { }
+
+    static void update(BlockEntityEscalatorPart part) {
+        BlockPos pos = part.getBlockPos();
         var finish = part.finish();
-        if (finish == null || part.getLevel() == null) return;
+        if (part.isRemoved() || finish == null) {
+            FILLS.remove(pos);
+            return;
+        }
+        Fill old = FILLS.get(pos);
+        if (old == null || old.shape != part.finishShape() || old.state != finish.material()) {
+            FILLS.put(pos, new Fill(pos, part.finishShape(), finish.material()));
+        }
+    }
+
+    static void newWorld() {
+        FILLS.clear();
+        SURFACES.clear();
+    }
+
+    static void reload() { FILLS.values().forEach(fill -> fill.materials = null); }
+
+    static void render(ClientLevel level, PoseStack poses, Vec3 camera, Frustum frustum, MultiBufferSource buffers) {
+        if (FILLS.isEmpty()) return;
         var client = Minecraft.getInstance();
-        var state = finish.material();
-        var model = client.getBlockRenderer().getBlockModel(state);
-        Material[] materials = new Material[Direction.values().length];
-        var mesh = SURFACES.computeIfAbsent(part.finishShape(), EscalatorFinishRenderer::surface);
-        VertexConsumer out = buffers.getBuffer(Sheets.cutoutBlockSheet());
-        for (Face face : mesh) {
-            Direction direction = face.direction();
-            Material material = materials[direction.ordinal()];
-            if (material == null) {
-                long seed = state.getSeed(part.getBlockPos());
-                //#if MC_VERSION >= 11900
-                var random = net.minecraft.util.RandomSource.create(seed);
-                //#else
-                //$$ var random = new java.util.Random(seed);
-                //#endif
-                var quads = model.getQuads(state, direction, random);
-                if (quads.isEmpty()) {
-                    random.setSeed(seed);
-                    quads = model.getQuads(state, null, random);
+        for (var entry : FILLS.entrySet()) {
+            var fill = entry.getValue();
+            if (fill.bounds.distanceToSqr(camera) > 64 * 64 || frustum != null && !frustum.isVisible(fill.bounds)) continue;
+            BlockPos pos = entry.getKey();
+            if (fill.materials == null) fill.materials = new Material[DIRECTIONS.length];
+            var model = client.getBlockRenderer().getBlockModel(fill.state);
+            var mesh = SURFACES.computeIfAbsent(fill.shape, EscalatorFinishRenderer::surface);
+            int light = LevelRenderer.getLightColor(level, pos);
+            int overlay = net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY;
+            VertexConsumer out = buffers.getBuffer(Sheets.cutoutBlockSheet());
+            poses.pushPose();
+            try {
+                poses.translate(pos.getX() - camera.x, pos.getY() - camera.y, pos.getZ() - camera.z);
+                for (Face face : mesh) {
+                    Direction direction = face.direction();
+                    Material material = fill.materials[direction.ordinal()];
+                    if (material == null) {
+                        long seed = fill.state.getSeed(pos);
+                        //#if MC_VERSION >= 11900
+                        var random = net.minecraft.util.RandomSource.create(seed);
+                        //#else
+                        //$$ var random = new java.util.Random(seed);
+                        //#endif
+                        var quads = model.getQuads(fill.state, direction, random);
+                        if (quads.isEmpty()) {
+                            random.setSeed(seed);
+                            quads = model.getQuads(fill.state, null, random);
+                        }
+                        var quad = quads.stream().filter(candidate -> candidate.getDirection() == direction).findFirst().orElse(null);
+                        int tint = quad == null || !quad.isTinted() ? 0xffffff : client.getBlockColors().getColor(
+                                fill.state, level, pos, quad.getTintIndex());
+                        material = new Material(quad == null ? model.getParticleIcon() : quad.getSprite(), tint);
+                        fill.materials[direction.ordinal()] = material;
+                    }
+                    boolean reverse = direction == Direction.EAST || direction == Direction.UP || direction == Direction.NORTH;
+                    vertex(out, poses.last(), face, material, face.u0(), face.v0(), light, overlay);
+                    vertex(out, poses.last(), face, material, reverse ? face.u0() : face.u1(), reverse ? face.v1() : face.v0(), light, overlay);
+                    vertex(out, poses.last(), face, material, face.u1(), face.v1(), light, overlay);
+                    vertex(out, poses.last(), face, material, reverse ? face.u1() : face.u0(), reverse ? face.v0() : face.v1(), light, overlay);
                 }
-                var quad = quads.stream().filter(candidate -> candidate.getDirection() == direction).findFirst().orElse(null);
-                int tint = quad == null || !quad.isTinted() ? 0xffffff : client.getBlockColors().getColor(
-                        state, part.getLevel(), part.getBlockPos(), quad.getTintIndex());
-                material = new Material(quad == null ? model.getParticleIcon() : quad.getSprite(), tint);
-                materials[direction.ordinal()] = material;
+            } finally {
+                poses.popPose();
             }
-            boolean reverse = direction == Direction.EAST || direction == Direction.UP || direction == Direction.NORTH;
-            vertex(out, poses.last(), face, material, face.u0(), face.v0(), light, overlay);
-            vertex(out, poses.last(), face, material, reverse ? face.u0() : face.u1(), reverse ? face.v1() : face.v0(), light, overlay);
-            vertex(out, poses.last(), face, material, face.u1(), face.v1(), light, overlay);
-            vertex(out, poses.last(), face, material, reverse ? face.u1() : face.u0(), reverse ? face.v0() : face.v1(), light, overlay);
         }
     }
 
@@ -67,6 +122,8 @@ public final class EscalatorFinishRenderer implements BlockEntityRenderer<BlockE
                                int u, int v, int light, int overlay) {
         Direction direction = face.direction();
         float a = face.plane() / (float) GRID, b = u / (float) GRID, c = v / (float) GRID;
+        // The finish can meet an escalator side on the same plane. Recess its side only.
+        if (direction.getAxis() != Direction.Axis.Y) a -= direction.getAxisDirection().getStep() * SIDE_INSET;
         float x = direction.getAxis() == Direction.Axis.X ? a : b;
         float y = direction.getAxis() == Direction.Axis.Y ? a : c;
         float z = switch (direction.getAxis()) {
@@ -94,7 +151,7 @@ public final class EscalatorFinishRenderer implements BlockEntityRenderer<BlockE
         });
         List<Face> faces = new ArrayList<>();
         boolean[][] mask = new boolean[GRID][GRID];
-        for (Direction direction : Direction.values()) {
+        for (Direction direction : DIRECTIONS) {
             int step = direction.getAxisDirection().getStep();
             for (int plane = 0; plane < GRID; plane++) {
                 for (int v = 0; v < GRID; v++) {

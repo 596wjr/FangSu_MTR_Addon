@@ -20,7 +20,6 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -31,8 +30,6 @@ public final class BlockEntityEscalatorPart extends BlockEntity {
     public record Finish(UUID owner, BlockState material, boolean paid) { }
 
     private Map<UUID, Member> members = Map.of();
-    private Map<UUID, VoxelShape> individual = Map.of();
-    private Map<UUID, List<AABB>> supportBoxes = Map.of();
     private VoxelShape shape = Shapes.empty();
     private VoxelShape finishShape = Shapes.empty();
     private Finish finish;
@@ -54,8 +51,8 @@ public final class BlockEntityEscalatorPart extends BlockEntity {
     public UUID hit(Vec3 from, Vec3 to) {
         UUID id = null;
         double best = Double.POSITIVE_INFINITY;
-        for (var entry : individual.entrySet()) {
-            BlockHitResult hit = entry.getValue().clip(from, to, worldPosition);
+        for (var entry : members.entrySet()) {
+            BlockHitResult hit = entry.getValue().cell().shape().clip(from, to, worldPosition);
             if (hit == null) continue;
             double distance = hit.getLocation().distanceToSqr(from);
             if (distance < best || distance == best && id != null && entry.getKey().compareTo(id) < 0) {
@@ -66,11 +63,19 @@ public final class BlockEntityEscalatorPart extends BlockEntity {
         return id;
     }
 
+    public boolean hitsFinish(Vec3 from, Vec3 to) {
+        if (finish == null) return false;
+        BlockHitResult fillHit = finishShape.clip(from, to, worldPosition);
+        if (fillHit == null) return false;
+        BlockHitResult outlineHit = shape.clip(from, to, worldPosition);
+        return outlineHit != null && fillHit.getLocation().distanceToSqr(outlineHit.getLocation()) < 1e-8;
+    }
+
     public void collectSupports(AABB footprint, Set<UUID> result) {
         AABB local = footprint.move(-worldPosition.getX(), -worldPosition.getY(), -worldPosition.getZ());
-        for (var entry : supportBoxes.entrySet()) {
+        for (var entry : members.entrySet()) {
             if (result.contains(entry.getKey())) continue;
-            for (var box : entry.getValue()) {
+            for (var box : entry.getValue().cell().supportBoxes()) {
                 if (EscalatorCollision.supportsFootprint(local, box)) {
                     result.add(entry.getKey());
                     break;
@@ -91,21 +96,19 @@ public final class BlockEntityEscalatorPart extends BlockEntity {
 
     private void replace(Map<UUID, Member> updated, Finish updatedFinish) {
         members = Map.copyOf(updated);
-        Map<UUID, VoxelShape> shapes = new HashMap<>();
-        Map<UUID, List<AABB>> boxes = new HashMap<>();
-        members.forEach((id, data) -> {
-            VoxelShape ownerShape = data.cell().shape();
-            shapes.put(id, ownerShape);
-            boxes.put(id, data.cell().supportBoxes());
-        });
-        individual = Map.copyOf(shapes);
-        supportBoxes = Map.copyOf(boxes);
-        var collision = new java.util.ArrayList<>(members.values().stream().map(Member::cell).toList());
         var added = updatedFinish == null ? null : underside(updatedFinish.owner());
         finishShape = added == null ? Shapes.empty() : added.shape();
         finish = finishShape.isEmpty() ? null : updatedFinish;
-        if (finish != null) collision.add(added);
-        shape = EscalatorCollision.Cell.combine(collision);
+        if (members.isEmpty()) {
+            shape = Shapes.empty();
+        } else if (members.size() == 1 && finish == null) {
+            shape = members.values().iterator().next().cell().shape();
+        } else {
+            var collision = new java.util.ArrayList<EscalatorCollision.Cell>(members.size() + 1);
+            for (Member member : members.values()) collision.add(member.cell());
+            if (finish != null) collision.add(added);
+            shape = EscalatorCollision.Cell.combine(collision);
+        }
         notifyClient();
     }
 

@@ -3,6 +3,7 @@ package com.fangsu.escalator.client;
 import com.fangsu.Main;
 import com.fangsu.MainClient;
 import com.fangsu.escalator.EscalatorDefinition.Part;
+import com.fangsu.escalator.EscalatorDefinition.Style;
 import com.fangsu.escalator.EscalatorGeometry;
 import com.fangsu.mixin.PlatformFrustumAccessor;
 import net.minecraft.client.renderer.culling.Frustum;
@@ -21,6 +22,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -34,8 +36,15 @@ import java.util.function.Supplier;
 public final class EscalatorRenderer {
     private static final Map<UUID, Layout> LAYOUTS = new HashMap<>();
     private static final Set<UUID> FAILED = new HashSet<>();
-    private static final double DISTANCE = 96;
-    private static final double MOTION_DISTANCE = 40;
+    private static final double DISTANCE = 64;
+    private static final double MOTION_DISTANCE = 24;
+    private static final long KEEP_SECTIONS_TICKS = 60;
+    private static final int MOTION_TRIANGLES = 10_000;
+    private static final int STATIC_TRIANGLES = 8_000;
+    private static long motionTick = Long.MIN_VALUE;
+    private static CompletableFuture<MotionFrame> motionJob;
+    private static Map<Segment, RawModel> motionMeshes = Map.of();
+    private static long prunedTick = Long.MIN_VALUE;
     private static final int UPLOADS_PER_FRAME = 1;
     private static final int MAX_MESH_JOBS = 2;
     private static final AtomicInteger MESH_JOBS = new AtomicInteger();
@@ -51,6 +60,7 @@ public final class EscalatorRenderer {
         CompletableFuture<RawModel> pendingDistant;
         boolean built;
         boolean distantBuilt;
+        long lastVisible = Long.MIN_VALUE;
 
         Segment(double from, double to, AABB bounds, EscalatorMeshBuilder.Template end) {
             this.from = from;
@@ -73,12 +83,21 @@ public final class EscalatorRenderer {
         void release() { sections.forEach(Segment::release); }
     }
 
+    private record Scene(EscalatorClient.Visible instance, Layout layout, List<Segment> visible, double nearest) { }
+
+    private record Animation(Scene scene, List<Segment> sections) { }
+
+    private record MotionFrame(Map<Segment, RawModel> meshes, Map<UUID, RuntimeException> errors) { }
+
     private EscalatorRenderer() { }
 
     public static void clear() {
         LAYOUTS.values().forEach(Layout::release);
         LAYOUTS.clear();
         FAILED.clear();
+        motionMeshes = Map.of();
+        motionJob = null;
+        motionTick = prunedTick = Long.MIN_VALUE;
     }
 
     static void remove(UUID id) {
@@ -91,45 +110,31 @@ public final class EscalatorRenderer {
         var client = Minecraft.getInstance();
         var level = client.level;
         if (level == null) return;
-        var dynamic = new BufferSourceProxy(buffers);
         Frustum frustum = ((PlatformFrustumAccessor) client.levelRenderer).fangsu$platformFrustum();
         Vec3 cameraPos = camera.getPosition();
+        long tick = level.getGameTime();
+        prune(tick);
+        List<Scene> scenes = scenes(cameraPos, frustum, tick);
+        var animated = updateMotion(scenes, tick);
+        var dynamic = new BufferSourceProxy(buffers);
         int uploads = UPLOADS_PER_FRAME;
-        for (var instance : EscalatorClient.visible()) {
-            UUID id = instance.definition().id();
-            if (FAILED.contains(id) || !near(instance.chunks(), cameraPos)) continue;
+        for (Scene scene : scenes) {
+            var instance = scene.instance();
+            var definition = instance.definition();
             try {
                 var path = instance.path();
-                Layout layout = LAYOUTS.computeIfAbsent(id, unused -> layout(instance));
-                if (layout == null) continue;
+                var layout = scene.layout();
                 Matrix4f matrix = new Matrix4f(pose.last().pose()).copy();
                 Vec3 offset = layout.origin().subtract(cameraPos);
                 matrix.translate((float) offset.x, (float) offset.y, (float) offset.z);
-                var settings = instance.definition().settings();
-                var style = settings.style();
-                boolean stopped = settings.motion().sign == 0;
-                boolean animate = false;
-                if (!stopped) {
-                    for (Segment section : layout.sections()) {
-                        if (section.bounds.getCenter().distanceToSqr(cameraPos) <= MOTION_DISTANCE * MOTION_DISTANCE) {
-                            animate = true;
-                            break;
-                        }
-                    }
-                }
-                boolean trim = style.verticalSections() && style.parts().containsKey(Part.RAMP);
-                double phase = instance.definition().phase(level.getGameTime() + partialTick);
-                for (Segment section : layout.sections()) {
-                    Vec3 center = section.bounds.getCenter();
-                    double distance = center.distanceToSqr(cameraPos);
-                    if (distance > (DISTANCE + 8) * (DISTANCE + 8)) {
-                        if (section.built || section.pending != null) section.release();
-                        continue;
-                    }
-                    if (!visible(instance.chunks(), section.bounds, distance, frustum)) continue;
-                    int light = light(level, center);
+                var style = definition.settings().style();
+                boolean stopped = definition.settings().motion().sign == 0;
+                boolean trim = trimRisers(style);
+                for (Segment section : scene.visible()) {
+                    int light = light(level, section.bounds.getCenter());
                     if (!section.built && section.pending == null) {
-                        section.pending = meshAsync(() -> buildSection(layout, section, path, phase, style.integratedEnds(), trim, stopped));
+                        section.pending = meshAsync(() -> buildSection(layout, section, path, definition.phaseOffset(),
+                                style.integratedEnds(), trim, stopped));
                     }
                     if (!section.built && section.pending != null && section.pending.isDone() && uploads > 0) {
                         RawModel model = section.pending.join();
@@ -140,34 +145,139 @@ public final class EscalatorRenderer {
                     }
                     if (section.cluster != null) MainClient.drawScheduler.enqueue(section.cluster, matrix, light);
                     if (stopped || section.end != null || !section.built) continue;
-                    if (!animate) {
-                        if (!section.distantBuilt && section.pendingDistant == null) {
-                            section.pendingDistant = meshAsync(() -> {
-                                RawModel model = new RawModel();
-                                appendMotion(model, layout, section, path, instance.definition().phaseOffset(), style.integratedEnds(), trim);
-                                return model;
-                            });
-                        }
-                        if (!section.distantBuilt && section.pendingDistant != null && section.pendingDistant.isDone() && uploads > 0) {
-                            RawModel model = section.pendingDistant.join();
-                            if (model.getFaceCount() > 0) section.distant = MainClient.modelManager.uploadTransientVertArrays(model);
-                            section.pendingDistant = null;
-                            section.distantBuilt = true;
-                            uploads--;
-                        }
-                        if (section.distant != null) MainClient.drawScheduler.enqueue(section.distant, matrix, light);
-                    } else {
-                        RawModel moving = new RawModel();
-                        appendMotion(moving, layout, section, path, phase, style.integratedEnds(), trim);
+                    RawModel moving = animated.contains(section) ? motionMeshes.get(section) : null;
+                    if (moving != null) {
                         moving.writeBlazeBuffer(dynamic, matrix, light, MainClient.drawContext);
+                        continue;
                     }
+                    if (!section.distantBuilt && section.pendingDistant == null) {
+                        section.pendingDistant = meshAsync(() -> {
+                            RawModel model = new RawModel();
+                            appendMotion(model, layout, section, path, definition.phaseOffset(), style.integratedEnds(), trim);
+                            return model;
+                        });
+                    }
+                    if (!section.distantBuilt && section.pendingDistant != null && section.pendingDistant.isDone() && uploads > 0) {
+                        RawModel model = section.pendingDistant.join();
+                        if (model.getFaceCount() > 0) section.distant = MainClient.modelManager.uploadTransientVertArrays(model);
+                        section.pendingDistant = null;
+                        section.distantBuilt = true;
+                        uploads--;
+                    }
+                    if (section.distant != null) MainClient.drawScheduler.enqueue(section.distant, matrix, light);
                 }
             } catch (RuntimeException error) {
-                remove(id);
-                if (FAILED.add(id)) Main.LOGGER.warn("[FangSu] Could not render escalator {}", id, error);
+                fail(definition.id(), error);
             }
         }
         dynamic.commit();
+        EscalatorFinishRenderer.render(level, pose, cameraPos, frustum, buffers);
+    }
+
+    private static List<Scene> scenes(Vec3 camera, Frustum frustum, long tick) {
+        List<Scene> scenes = new ArrayList<>();
+        for (var instance : EscalatorClient.visible()) {
+            UUID id = instance.definition().id();
+            if (FAILED.contains(id) || !near(instance.chunks(), camera)) continue;
+            try {
+                Layout layout = LAYOUTS.computeIfAbsent(id, unused -> layout(instance));
+                if (layout == null) continue;
+                double nearest = Double.POSITIVE_INFINITY;
+                List<Segment> sections = new ArrayList<>();
+                for (Segment section : layout.sections()) {
+                    double distance = section.bounds.distanceToSqr(camera);
+                    if (!visible(instance.chunks(), section.bounds, distance, frustum)) continue;
+                    sections.add(section);
+                    section.lastVisible = tick;
+                    if (section.end == null) nearest = Math.min(nearest, distance);
+                }
+                if (!sections.isEmpty()) scenes.add(new Scene(instance, layout, sections, nearest));
+            } catch (RuntimeException error) {
+                fail(id, error);
+            }
+        }
+        scenes.sort(Comparator.comparingDouble(Scene::nearest));
+        return scenes;
+    }
+
+    private static Set<Segment> updateMotion(List<Scene> scenes, long tick) {
+        if (motionJob != null && motionJob.isDone()) {
+            MotionFrame frame = motionJob.join();
+            motionMeshes = frame.meshes();
+            frame.errors().forEach(EscalatorRenderer::fail);
+            motionJob = null;
+        }
+        var animated = new HashSet<Segment>();
+        var jobs = new ArrayList<Animation>();
+        long remaining = MOTION_TRIANGLES;
+        for (Scene scene : scenes) {
+            if (scene.nearest() > MOTION_DISTANCE * MOTION_DISTANCE) break;
+            if (scene.instance().definition().settings().motion().sign == 0) continue;
+            var sections = scene.visible().stream().filter(section -> section.end == null).toList();
+            long triangles = 0;
+            for (Segment section : sections) {
+                for (var template : scene.layout().moving()) {
+                    long tiles = (long) Math.ceil((section.to - section.from) / template.length()) + 2;
+                    triangles += tiles * template.triangles().size();
+                }
+            }
+            // A whole visible flight shares a phase to keep adjoining sections closed.
+            if (sections.isEmpty() || triangles > remaining) continue;
+            remaining -= triangles;
+            animated.addAll(sections);
+            jobs.add(new Animation(scene, sections));
+        }
+        if (jobs.isEmpty()) {
+            motionMeshes = Map.of();
+        } else if (motionJob == null && motionTick != tick) {
+            motionTick = tick;
+            motionJob = CompletableFuture.supplyAsync(() -> bakeMotion(jobs, tick), net.minecraft.Util.backgroundExecutor());
+        }
+        return animated;
+    }
+
+    private static MotionFrame bakeMotion(List<Animation> jobs, long tick) {
+        Map<Segment, RawModel> result = new HashMap<>();
+        Map<UUID, RuntimeException> errors = new HashMap<>();
+        for (Animation animation : jobs) {
+            var scene = animation.scene();
+            var definition = scene.instance().definition();
+            var style = definition.settings().style();
+            double phase = definition.phase(tick + 0.5);
+            try {
+                for (Segment section : animation.sections()) {
+                    var model = new RawModel();
+                    appendMotion(model, scene.layout(), section, scene.instance().path(), phase, style.integratedEnds(), trimRisers(style));
+                    result.put(section, model);
+                }
+            } catch (RuntimeException error) {
+                animation.sections().forEach(result::remove);
+                errors.put(definition.id(), error);
+            }
+        }
+        return new MotionFrame(result, errors);
+    }
+
+    private static boolean trimRisers(Style style) {
+        return style.verticalSections() && style.parts().containsKey(Part.RAMP);
+    }
+
+    private static void prune(long tick) {
+        if (prunedTick == tick) return;
+        prunedTick = tick;
+        for (Layout layout : LAYOUTS.values()) {
+            for (Segment section : layout.sections()) {
+                if (section.lastVisible != Long.MIN_VALUE && tick - section.lastVisible > KEEP_SECTIONS_TICKS) {
+                    section.release();
+                    section.lastVisible = Long.MIN_VALUE;
+                }
+            }
+        }
+    }
+
+    private static void fail(UUID id, RuntimeException error) {
+        remove(id);
+        if (FAILED.add(id)) Main.LOGGER.warn("[FangSu] Could not render escalator {}", id, error);
     }
 
     private static CompletableFuture<RawModel> meshAsync(Supplier<RawModel> build) {
@@ -223,7 +333,8 @@ public final class EscalatorRenderer {
         double radius = style.width() / 2 + 0.25;
         List<Segment> sections = new ArrayList<>();
         var body = templates.get(Part.BODY);
-        int tilesPerSection = Math.max(1, (int) (8 / body.length()));
+        int triangleBudget = STATIC_TRIANGLES / Math.max(1, body.triangles().size());
+        int tilesPerSection = Math.max(1, Math.min((int) (8 / body.length()), triangleBudget));
         double span = tilesPerSection * body.length();
         var tread = templates.get(Part.STEP);
         if (path.isRamp()) tread = templates.containsKey(Part.RAMP) ? templates.get(Part.RAMP) : EscalatorMeshBuilder.ramp(tread);
@@ -233,14 +344,15 @@ public final class EscalatorRenderer {
         double overlap = moving.stream().mapToDouble(EscalatorMeshBuilder.Template::length).max().orElse(0);
         for (double base = from; base < to; base += span) {
             double end = Math.min(to, base + span);
-            sections.add(new Segment(base, end, bounds(path, base, Math.min(to, end + overlap), radius), null));
+            double padding = style.verticalSections() ? radius : radius + 4;
+            sections.add(new Segment(base, end, bounds(path, base, Math.min(to, end + overlap), padding), null));
         }
         for (Part part : ENDS) {
             var template = templates.get(part);
             if (template == null) continue;
             double d = part == Part.START ? 0 : path.length();
             double extent = template.length();
-            sections.add(new Segment(d, d, bounds(path, d - extent, d + extent, radius), template));
+            sections.add(new Segment(d, d, bounds(path, d - extent, d + extent, style.integratedEnds() ? radius : radius + extent), template));
         }
         return new Layout(origin, List.copyOf(sections), body, List.copyOf(moving), path.seams(), from, to);
     }
@@ -262,7 +374,7 @@ public final class EscalatorRenderer {
             box = box.minmax(new AABB(p, p));
         }
         Vec3 end = path.sample(to).center();
-        return box.minmax(new AABB(end, end)).inflate(radius + 4, 4, radius + 4);
+        return box.minmax(new AABB(end, end)).inflate(radius, 4, radius);
     }
 
     private static boolean visible(Map<Long, Integer> chunks, AABB box, double distance, Frustum frustum) {
