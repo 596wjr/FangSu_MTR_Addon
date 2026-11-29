@@ -13,6 +13,8 @@ import com.google.gson.JsonElement;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
 
+import javax.imageio.ImageIO;
+import java.io.IOException;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -95,13 +97,14 @@ final class EscalatorStyleRegistry {
                 Main.LOGGER.debug("[FangSu] Using collision geometry for missing escalator model {}", style.model(), error);
             }
         }
+        boolean cutoutGlass = !models.isEmpty() && binaryGlass(manager);
         Map<Part, EscalatorMeshBuilder.Template> loaded = new EnumMap<>(Part.class);
         for (var entry : style.parts().entrySet()) {
             RawModel model = models.get(entry.getValue().group());
             var module = entry.getValue();
             if (model != null && model.getFaceCount() > 0) {
                 try {
-                    var template = EscalatorMeshBuilder.template(model, entry.getKey(), module.length());
+                    var template = EscalatorMeshBuilder.template(model, entry.getKey(), module.length(), cutoutGlass);
                     if (!template.triangles().isEmpty()) {
                         loaded.put(entry.getKey(), template);
                         continue;
@@ -114,5 +117,25 @@ final class EscalatorStyleRegistry {
                     EscalatorMeshBuilder.fallback(module.boxes()), entry.getKey(), module.length()));
         }
         return Map.copyOf(loaded);
+    }
+
+    static boolean binaryGlass(ResourceManager manager) {
+        //#if MC_VERSION >= 11900
+        try (var stream = manager.open(EscalatorMeshBuilder.VANILLA_GLASS)) {
+        //#else
+        //$$ try (var stream = manager.getResource(EscalatorMeshBuilder.VANILLA_GLASS).getInputStream()) {
+        //#endif
+            var image = ImageIO.read(stream);
+            if (image == null) return false;
+            for (int y = 0; y < image.getHeight(); y++) {
+                for (int x = 0; x < image.getWidth(); x++) {
+                    int alpha = image.getRGB(x, y) >>> 24;
+                    if (alpha != 0 && alpha != 255) return false;
+                }
+            }
+            return true;
+        } catch (IOException | RuntimeException ignored) {
+            return false;
+        }
     }
 }

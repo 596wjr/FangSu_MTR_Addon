@@ -6,10 +6,11 @@ import com.fangsu.escalator.EscalatorDefinition.Part;
 import com.fangsu.escalator.EscalatorDefinition.Style;
 import com.fangsu.escalator.EscalatorGeometry;
 import com.fangsu.mixin.PlatformFrustumAccessor;
+import com.fangsu.render.ShadersModHandler;
 import net.minecraft.client.renderer.culling.Frustum;
 import com.fangsu.render.sowcer.math.Matrix4f;
-import com.fangsu.render.sowcerext.model.ModelCluster;
 import com.fangsu.render.sowcerext.model.RawModel;
+import com.fangsu.escalator.client.EscalatorRenderMesh.Prepared;
 import com.fangsu.render.sowcerext.model.integration.BufferSourceProxy;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Camera;
@@ -43,7 +44,9 @@ public final class EscalatorRenderer {
     private static final int STATIC_TRIANGLES = 8_000;
     private static long motionTick = Long.MIN_VALUE;
     private static CompletableFuture<MotionFrame> motionJob;
-    private static Map<Segment, RawModel> motionMeshes = Map.of();
+    private static Map<Segment, Prepared> motionMeshes = Map.of();
+    private static long readyMotionTick = Long.MIN_VALUE;
+    private static boolean bufferedMode, bufferingFailed;
     private static long prunedTick = Long.MIN_VALUE;
     private static final int UPLOADS_PER_FRAME = 1;
     private static final int MAX_MESH_JOBS = 2;
@@ -54,19 +57,39 @@ public final class EscalatorRenderer {
         final double from, to;
         final AABB bounds;
         final EscalatorMeshBuilder.Template end;
-        ModelCluster cluster;
-        ModelCluster distant;
-        CompletableFuture<RawModel> pending;
-        CompletableFuture<RawModel> pendingDistant;
-        boolean built;
-        boolean distantBuilt;
+        MeshCache cluster;
+        MeshCache distant;
+        MeshCache motion;
+        CompletableFuture<Prepared> pending;
+        CompletableFuture<Prepared> pendingDistant;
         long lastVisible = Long.MIN_VALUE;
+        long lastAnimated = Long.MIN_VALUE;
+        long uploadedMotionTick = Long.MIN_VALUE;
+        long lightTick = Long.MIN_VALUE;
+        final BlockPos lightPosition;
+        int packedLight;
 
         Segment(double from, double to, AABB bounds, EscalatorMeshBuilder.Template end) {
             this.from = from;
             this.to = to;
             this.bounds = bounds;
             this.end = end;
+            Vec3 center = bounds.getCenter();
+            lightPosition = new BlockPos((int) Math.floor(center.x), (int) Math.floor(center.y), (int) Math.floor(center.z));
+        }
+
+        int light(net.minecraft.client.multiplayer.ClientLevel level, long tick) {
+            if (lightTick != tick) {
+                packedLight = LevelRenderer.getLightColor(level, lightPosition);
+                lightTick = tick;
+            }
+            return packedLight;
+        }
+
+        void releaseMotion() {
+            if (motion != null) motion.close();
+            motion = null;
+            lastAnimated = uploadedMotionTick = Long.MIN_VALUE;
         }
 
         void release() {
@@ -74,7 +97,43 @@ public final class EscalatorRenderer {
             if (distant != null) distant.close();
             cluster = distant = null;
             pending = pendingDistant = null;
-            built = distantBuilt = false;
+            releaseMotion();
+        }
+    }
+
+    private static final class UploadFailure extends RuntimeException {
+        UploadFailure(RuntimeException cause) { super(cause); }
+    }
+
+    private static final class MeshCache implements AutoCloseable {
+        private EscalatorRenderMesh.Buffers buffers;
+        private RawModel streamed;
+
+        void update(Prepared model, boolean moving) {
+            streamed = model.streamed();
+            if (model.opaque().isEmpty()) {
+                if (buffers != null) buffers.close();
+                buffers = null;
+                return;
+            }
+            if (buffers == null) buffers = new EscalatorRenderMesh.Buffers();
+            try {
+                buffers.upload(model.opaque(), moving);
+            } catch (RuntimeException error) {
+                close();
+                throw new UploadFailure(error);
+            }
+        }
+
+        void draw(BufferSourceProxy target, Matrix4f matrix, int light) {
+            if (buffers != null) MainClient.drawScheduler.enqueueOpaque(buffers.arrays, matrix, light);
+            streamed.writeBlazeBuffer(target, matrix, light, MainClient.drawContext);
+        }
+
+        @Override public void close() {
+            if (buffers != null) buffers.close();
+            buffers = null;
+            streamed = null;
         }
     }
 
@@ -87,7 +146,7 @@ public final class EscalatorRenderer {
 
     private record Animation(Scene scene, List<Segment> sections) { }
 
-    private record MotionFrame(Map<Segment, RawModel> meshes, Map<UUID, RuntimeException> errors) { }
+    private record MotionFrame(long tick, Map<Segment, Prepared> meshes, Map<UUID, RuntimeException> errors) { }
 
     private EscalatorRenderer() { }
 
@@ -97,7 +156,7 @@ public final class EscalatorRenderer {
         FAILED.clear();
         motionMeshes = Map.of();
         motionJob = null;
-        motionTick = prunedTick = Long.MIN_VALUE;
+        motionTick = readyMotionTick = prunedTick = Long.MIN_VALUE;
     }
 
     static void remove(UUID id) {
@@ -113,9 +172,15 @@ public final class EscalatorRenderer {
         Frustum frustum = ((PlatformFrustumAccessor) client.levelRenderer).fangsu$platformFrustum();
         Vec3 cameraPos = camera.getPosition();
         long tick = level.getGameTime();
+        boolean buffered = !bufferingFailed && !MainClient.is_nte_loaded && !MainClient.drawContext.drawWithBlaze
+                && MainClient.drawScheduler.shaderManager.isReady() && ShadersModHandler.canUseCustomShader();
+        if (bufferedMode != buffered) {
+            clear();
+            bufferedMode = buffered;
+        }
         prune(tick);
         List<Scene> scenes = scenes(cameraPos, frustum, tick);
-        var animated = updateMotion(scenes, tick);
+        var animated = updateMotion(scenes, tick, buffered);
         var dynamic = new BufferSourceProxy(buffers);
         int uploads = UPLOADS_PER_FRAME;
         for (Scene scene : scenes) {
@@ -131,47 +196,60 @@ public final class EscalatorRenderer {
                 boolean stopped = definition.settings().motion().sign == 0;
                 boolean trim = trimRisers(style);
                 for (Segment section : scene.visible()) {
-                    int light = light(level, section.bounds.getCenter());
-                    if (!section.built && section.pending == null) {
-                        section.pending = meshAsync(() -> buildSection(layout, section, path, definition.phaseOffset(),
-                                style.integratedEnds(), trim, stopped));
+                    int light = section.light(level, tick);
+                    if (section.cluster == null && section.pending == null) {
+                        section.pending = meshAsync(() -> EscalatorRenderMesh.prepare(
+                                buildSection(layout, section, path, definition.phaseOffset(), style.integratedEnds(), trim, stopped), buffered));
                     }
-                    if (!section.built && section.pending != null && section.pending.isDone() && uploads > 0) {
-                        RawModel model = section.pending.join();
-                        if (model.getFaceCount() > 0) section.cluster = MainClient.modelManager.uploadTransientVertArrays(model);
+                    if (section.cluster == null && section.pending != null && section.pending.isDone() && uploads > 0) {
+                        section.cluster = cache(section.pending.join());
                         section.pending = null;
-                        section.built = true;
                         uploads--;
                     }
-                    if (section.cluster != null) MainClient.drawScheduler.enqueue(section.cluster, matrix, light);
-                    if (stopped || section.end != null || !section.built) continue;
-                    RawModel moving = animated.contains(section) ? motionMeshes.get(section) : null;
+                    if (section.cluster == null) continue;
+                    section.cluster.draw(dynamic, matrix, light);
+                    if (stopped || section.end != null) continue;
+                    Prepared moving = animated.contains(section) ? motionMeshes.get(section) : null;
                     if (moving != null) {
-                        moving.writeBlazeBuffer(dynamic, matrix, light, MainClient.drawContext);
+                        if (section.motion == null) section.motion = new MeshCache();
+                        if (section.uploadedMotionTick != readyMotionTick) {
+                            section.motion.update(moving, true);
+                            section.uploadedMotionTick = readyMotionTick;
+                        }
+                        section.lastAnimated = tick;
+                        section.motion.draw(dynamic, matrix, light);
                         continue;
                     }
-                    if (!section.distantBuilt && section.pendingDistant == null) {
+                    if (section.distant == null && section.pendingDistant == null) {
                         section.pendingDistant = meshAsync(() -> {
                             RawModel model = new RawModel();
                             appendMotion(model, layout, section, path, definition.phaseOffset(), style.integratedEnds(), trim);
-                            return model;
+                            return EscalatorRenderMesh.prepare(model, buffered);
                         });
                     }
-                    if (!section.distantBuilt && section.pendingDistant != null && section.pendingDistant.isDone() && uploads > 0) {
-                        RawModel model = section.pendingDistant.join();
-                        if (model.getFaceCount() > 0) section.distant = MainClient.modelManager.uploadTransientVertArrays(model);
+                    if (section.distant == null && section.pendingDistant != null && section.pendingDistant.isDone() && uploads > 0) {
+                        section.distant = cache(section.pendingDistant.join());
                         section.pendingDistant = null;
-                        section.distantBuilt = true;
                         uploads--;
                     }
-                    if (section.distant != null) MainClient.drawScheduler.enqueue(section.distant, matrix, light);
+                    if (section.distant != null) section.distant.draw(dynamic, matrix, light);
                 }
+            } catch (UploadFailure error) {
+                bufferingFailed = true;
+                Main.LOGGER.warn("[FangSu] Escalator buffers failed, switching to compatible rendering", error.getCause());
+                break;
             } catch (RuntimeException error) {
                 fail(definition.id(), error);
             }
         }
         dynamic.commit();
         EscalatorFinishRenderer.render(level, pose, cameraPos, frustum, buffers);
+    }
+
+    private static MeshCache cache(Prepared data) {
+        var cache = new MeshCache();
+        cache.update(data, false);
+        return cache;
     }
 
     private static List<Scene> scenes(Vec3 camera, Frustum frustum, long tick) {
@@ -200,10 +278,11 @@ public final class EscalatorRenderer {
         return scenes;
     }
 
-    private static Set<Segment> updateMotion(List<Scene> scenes, long tick) {
+    private static Set<Segment> updateMotion(List<Scene> scenes, long tick, boolean buffered) {
         if (motionJob != null && motionJob.isDone()) {
             MotionFrame frame = motionJob.join();
             motionMeshes = frame.meshes();
+            readyMotionTick = frame.tick();
             frame.errors().forEach(EscalatorRenderer::fail);
             motionJob = null;
         }
@@ -231,13 +310,13 @@ public final class EscalatorRenderer {
             motionMeshes = Map.of();
         } else if (motionJob == null && motionTick != tick) {
             motionTick = tick;
-            motionJob = CompletableFuture.supplyAsync(() -> bakeMotion(jobs, tick), net.minecraft.Util.backgroundExecutor());
+            motionJob = CompletableFuture.supplyAsync(() -> bakeMotion(jobs, tick, buffered), net.minecraft.Util.backgroundExecutor());
         }
         return animated;
     }
 
-    private static MotionFrame bakeMotion(List<Animation> jobs, long tick) {
-        Map<Segment, RawModel> result = new HashMap<>();
+    private static MotionFrame bakeMotion(List<Animation> jobs, long tick, boolean buffered) {
+        Map<Segment, Prepared> result = new HashMap<>();
         Map<UUID, RuntimeException> errors = new HashMap<>();
         for (Animation animation : jobs) {
             var scene = animation.scene();
@@ -248,14 +327,14 @@ public final class EscalatorRenderer {
                 for (Segment section : animation.sections()) {
                     var model = new RawModel();
                     appendMotion(model, scene.layout(), section, scene.instance().path(), phase, style.integratedEnds(), trimRisers(style));
-                    result.put(section, model);
+                    result.put(section, EscalatorRenderMesh.prepare(model, buffered));
                 }
             } catch (RuntimeException error) {
                 animation.sections().forEach(result::remove);
                 errors.put(definition.id(), error);
             }
         }
-        return new MotionFrame(result, errors);
+        return new MotionFrame(tick, result, errors);
     }
 
     private static boolean trimRisers(Style style) {
@@ -270,6 +349,8 @@ public final class EscalatorRenderer {
                 if (section.lastVisible != Long.MIN_VALUE && tick - section.lastVisible > KEEP_SECTIONS_TICKS) {
                     section.release();
                     section.lastVisible = Long.MIN_VALUE;
+                } else if (section.lastAnimated != Long.MIN_VALUE && tick - section.lastAnimated > KEEP_SECTIONS_TICKS) {
+                    section.releaseMotion();
                 }
             }
         }
@@ -280,7 +361,7 @@ public final class EscalatorRenderer {
         if (FAILED.add(id)) Main.LOGGER.warn("[FangSu] Could not render escalator {}", id, error);
     }
 
-    private static CompletableFuture<RawModel> meshAsync(Supplier<RawModel> build) {
+    private static CompletableFuture<Prepared> meshAsync(Supplier<Prepared> build) {
         if (MESH_JOBS.get() >= MAX_MESH_JOBS) return null;
         MESH_JOBS.incrementAndGet();
         return CompletableFuture.supplyAsync(build, net.minecraft.Util.backgroundExecutor())
@@ -387,8 +468,4 @@ public final class EscalatorRenderer {
         return false;
     }
 
-    private static int light(net.minecraft.client.multiplayer.ClientLevel level, Vec3 point) {
-        var pos = new BlockPos((int) Math.floor(point.x), (int) Math.floor(point.y), (int) Math.floor(point.z));
-        return LevelRenderer.getLightColor(level, pos);
-    }
 }

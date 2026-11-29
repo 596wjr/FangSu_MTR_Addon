@@ -86,6 +86,20 @@ public final class EscalatorGeometry {
                     frames[start].forward().lerp(frames[end].forward(), t), verticalSections);
         }
 
+        public boolean isAffine(double from, double to) {
+            if (to <= from) return true;
+            int first = Arrays.binarySearch(distances, Mth.clamp(from, 0, length()));
+            int last = Arrays.binarySearch(distances, Mth.clamp(to, 0, length()));
+            if (first < 0) first = -first - 2;
+            if (last < 0) last = -last - 1;
+            Vec3 direction = frames[first].forward();
+            if (frames[last].forward().distanceToSqr(direction) > 1e-12) return false;
+            for (int i = first + 1; i < last; i++) {
+                if (frames[i].forward().distanceToSqr(direction) > 1e-12) return false;
+            }
+            return true;
+        }
+
         public double closest(Vec3 point) {
             return closest(point, true);
         }

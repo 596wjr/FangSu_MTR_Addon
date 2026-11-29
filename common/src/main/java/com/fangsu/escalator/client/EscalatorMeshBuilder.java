@@ -22,32 +22,46 @@ final class EscalatorMeshBuilder {
     private static final int FACE_LIMIT = 60_000;
     private static final double EPSILON = 1e-6;
     private static final Vec3 UP = new Vec3(0, 1, 0);
+    static final ResourceLocation VANILLA_GLASS = new ResourceLocation("minecraft", "textures/block/glass.png");
 
     private record Triangle(MaterialProp material, Vertex a, Vertex b, Vertex c) {
         List<Vertex> vertices() { return List.of(a, b, c); }
     }
 
-    record Template(Part part, double length, List<Triangle> triangles) { }
+    record Template(Part part, double length, List<Triangle> triangles, List<Triangle> linear) { }
 
     private EscalatorMeshBuilder() { }
 
     static Template template(RawModel model, Part part, double length) {
+        return template(model, part, length, false);
+    }
+
+    static Template template(RawModel model, Part part, double length, boolean cutoutGlass) {
         List<Triangle> triangles = new ArrayList<>();
+        List<Triangle> linear = new ArrayList<>();
         double start = part == Part.END ? -length : 0;
         double end = part == Part.END ? 0 : length;
         double interval = part == Part.STEP || part == Part.RAMP || part == Part.HANDRAIL ? 0.25 : 0.125;
         for (RawMesh mesh : model.meshList.values()) {
+            MaterialProp material = mesh.materialProp;
+            if (cutoutGlass && material.translucent && VANILLA_GLASS.equals(material.texture)
+                    && "rendertype_entity_translucent_cull".equals(material.shaderName)) {
+                material = material.copy();
+                material.translucent = false;
+                material.shaderName = "rendertype_entity_cutout";
+            }
             for (Face face : mesh.faces) {
                 if (face.vertices.length < 3) continue;
                 for (int i = 1; i < face.vertices.length - 1; i++) {
-                    var triangle = new Triangle(mesh.materialProp, mesh.vertices.get(face.vertices[0]),
+                    var triangle = new Triangle(material, mesh.vertices.get(face.vertices[0]),
                             mesh.vertices.get(face.vertices[i]), mesh.vertices.get(face.vertices[i + 1]));
                     split(triangles, triangle, start, end, interval);
+                    split(linear, triangle, start, end, length);
                     if (triangles.size() > FACE_LIMIT) throw new IllegalArgumentException("escalator model too detailed");
                 }
             }
         }
-        return new Template(part, length, List.copyOf(triangles));
+        return new Template(part, length, List.copyOf(triangles), List.copyOf(linear));
     }
 
     private static void split(List<Triangle> output, Triangle triangle, double start, double end, double interval) {
@@ -146,7 +160,10 @@ final class EscalatorMeshBuilder {
             nearDepth = Math.max(0, height - path.sample(Math.max(from, base - pitch / 2)).center().y) * 2;
             farDepth = Math.max(0, height - path.sample(Math.min(to, base + pitch * 1.5)).center().y) * 2;
         }
-        for (Triangle triangle : template.triangles()) {
+        double localStart = template.part() == Part.END ? -pitch : 0;
+        double localEnd = localStart + pitch;
+        boolean linear = fixed || path.isAffine(Math.max(from, base + localStart), Math.min(to, base + localEnd));
+        for (Triangle triangle : linear ? template.linear() : template.triangles()) {
             List<Vertex> polygon = triangle.vertices();
             double heightScale = 1;
             if (step && trimRisers) {
@@ -186,11 +203,14 @@ final class EscalatorMeshBuilder {
     }
 
     static Template ramp(Template step) {
-        List<Triangle> top = step.triangles().stream().filter(triangle ->
+        return new Template(Part.RAMP, step.length(), rampTop(step.triangles()), rampTop(step.linear()));
+    }
+
+    private static List<Triangle> rampTop(List<Triangle> triangles) {
+        return triangles.stream().filter(triangle ->
                 point(triangle.b()).subtract(point(triangle.a())).cross(point(triangle.c()).subtract(point(triangle.a()))).y > EPSILON
                         && Math.abs(triangle.a().position.y() - triangle.b().position.y()) < EPSILON
                         && Math.abs(triangle.a().position.y() - triangle.c().position.y()) < EPSILON).toList();
-        return new Template(Part.RAMP, step.length(), top);
     }
 
     private static void emit(RawModel out, MaterialProp material, List<Vertex> polygon,

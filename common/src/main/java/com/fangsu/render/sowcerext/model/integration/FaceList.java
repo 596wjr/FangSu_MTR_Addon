@@ -34,14 +34,15 @@ public class FaceList {
         }
         void write(VertexConsumer out) {
             float[] m=matrix;
+            float red = ((color >>> 24) & 255) / 255F, green = ((color >>> 16) & 255) / 255F;
+            float blue = ((color >>> 8) & 255) / 255F, alpha = (color & 255) / 255F;
             for(Face face:mesh.faces)for(int index:face.vertices) {
                 Vertex vertex=mesh.vertices.get(index);
                 float x=vertex.position.x(),y=vertex.position.y(),z=vertex.position.z();
                 float nx=vertex.normal.x(),ny=vertex.normal.y(),nz=vertex.normal.z();
-                out.vertex(m[0]*x+m[4]*y+m[8]*z+m[12],m[1]*x+m[5]*y+m[9]*z+m[13],m[2]*x+m[6]*y+m[10]*z+m[14])
-                        .color((color>>>24)&255,(color>>>16)&255,(color>>>8)&255,color&255)
-                        .uv(vertex.u,vertex.v).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light)
-                        .normal(m[0]*nx+m[4]*ny+m[8]*nz,m[1]*nx+m[5]*ny+m[9]*nz,m[2]*nx+m[6]*ny+m[10]*nz).endVertex();
+                out.vertex(m[0]*x+m[4]*y+m[8]*z+m[12],m[1]*x+m[5]*y+m[9]*z+m[13],m[2]*x+m[6]*y+m[10]*z+m[14],
+                        red, green, blue, alpha, vertex.u, vertex.v, OverlayTexture.NO_OVERLAY, light,
+                        m[0]*nx+m[4]*ny+m[8]*nz,m[1]*nx+m[5]*ny+m[9]*nz,m[2]*nx+m[6]*ny+m[10]*nz);
             }
         }
     }
