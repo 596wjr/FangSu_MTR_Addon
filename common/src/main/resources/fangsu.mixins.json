@@ -39,6 +39,7 @@
     "EscalatorCameraMixin"
   ],
   "mixins": [
+    "EscalatorGuardCollisionMixin",
     "TrainTrackAccessor",
     "TrainDataServerMixin",
     "StationOpeningMixin",

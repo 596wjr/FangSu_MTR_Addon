@@ -237,11 +237,14 @@ public final class EscalatorManager {
                 committed.settings().style().treadOnly(), consume, placement.displaced());
         for (UUID id : placement.displaced()) {
             EscalatorData.get(level).remove(id);
+            EscalatorGuardCollision.remove(level, id);
             EscalatorPackets.removed(level, id);
         }
         Set<Long> cells = new HashSet<>();
         for (BlockPos pos : plan.cells().keySet()) cells.add(pos.asLong());
         EscalatorData.get(level).put(committed, cells, plan.path());
+        EscalatorGuardCollision.remove(level, committed.id());
+        EscalatorGuardCollision.prepare(level, committed, plan.path(), level.getServer());
         if (plan.previous() == null) {
             ItemEscalatorConnector.remember(player.getMainHandItem(), committed.settings());
             ItemEscalatorConnector.clear(player.getMainHandItem());
@@ -261,6 +264,7 @@ public final class EscalatorManager {
         }
         mutate(level, cells, owner, Map.of(), revision, false, Set.of(), Set.of());
         EscalatorData.get(level).remove(owner);
+        EscalatorGuardCollision.remove(level, owner);
         EscalatorPackets.removed(level, owner);
     }
 
@@ -268,25 +272,26 @@ public final class EscalatorManager {
         try {
             var entry = target(player, pos, owner, false);
             var motion = entry.definition().settings().motion().next();
-            setMotion(player, entry, motion);
+            setMotion(player, entry, motion, entry.definition().settings().speed());
             player.displayClientMessage(ComponentHelper.translatable("ui.fangsu.escalator.motion." + motion.name().toLowerCase(java.util.Locale.ROOT)), true);
         } catch (IllegalArgumentException error) {
             player.displayClientMessage(ComponentHelper.translatable("ui.fangsu.escalator.error." + error.getMessage()), true);
         }
     }
 
-    static void editMotion(ServerPlayer player, BlockPos pos, UUID owner, int revision, EscalatorDefinition.Motion motion) {
+    static void editMotion(ServerPlayer player, BlockPos pos, UUID owner, int revision,
+                           EscalatorDefinition.Motion motion, Double speed) {
         var entry = editTarget(player, pos, owner);
         if (entry.definition().revision() != revision) throw new IllegalArgumentException("stale");
-        setMotion(player, entry, motion);
+        setMotion(player, entry, motion, speed == null ? entry.definition().settings().speed() : speed);
     }
 
-    private static void setMotion(ServerPlayer player, EscalatorData.Entry entry, EscalatorDefinition.Motion motion) {
+    private static void setMotion(ServerPlayer player, EscalatorData.Entry entry, EscalatorDefinition.Motion motion, double speed) {
         ServerLevel level = (ServerLevel) player.getCommandSenderWorld();
         var settings = entry.definition().settings();
-        if (settings.motion() == motion) return;
+        if (settings.motion() == motion && settings.speed() == speed) return;
         var changed = entry.definition().withSettings(
-                new EscalatorDefinition.Settings(settings.style(), settings.first(), settings.last(), motion), level.getGameTime());
+                new EscalatorDefinition.Settings(settings.style(), settings.first(), settings.last(), motion, speed), level.getGameTime());
         EscalatorData.get(level).put(changed, entry.cells(), entry.path());
         EscalatorPackets.publish(level, changed);
     }
@@ -424,6 +429,7 @@ public final class EscalatorManager {
         }
         mutate(level, loaded, id, Map.of(), entry.definition().revision(), false, Set.of(), Set.of());
         data.remove(id);
+        EscalatorGuardCollision.remove(level, id);
         EscalatorPackets.removed(level, id);
     }
 
@@ -437,7 +443,9 @@ public final class EscalatorManager {
         EscalatorData data = EscalatorData.get(level);
         boolean changed = valid.keySet().removeIf(id -> {
             var entry = data.entry(id);
-            return entry == null || !entry.cells().contains(part.getBlockPos().asLong());
+            if (entry == null || !entry.cells().contains(part.getBlockPos().asLong())) return true;
+            EscalatorGuardCollision.prepare(level, entry.definition(), null, level.getServer());
+            return false;
         });
         if (!changed) return;
         if (!valid.isEmpty()) part.configure(valid);
@@ -491,6 +499,7 @@ public final class EscalatorManager {
             var frame = ride.path().sample(at);
             Vec3 relative = feet.subtract(frame.center());
             var style = ride.definition().settings().style();
+            if (!movingSurface(style, ride.path(), at)) continue;
             double maxSupportHeight = 0.19 + Math.hypot(body.getXsize(), body.getZsize()) / 2
                     * Math.tan(Math.toRadians(Math.abs(ride.path().slopeDegrees())));
             double walkableWidth = style.parts().get(EscalatorDefinition.Part.STEP).boxes().stream()
@@ -509,17 +518,22 @@ public final class EscalatorManager {
         if (support == null) return null;
         var settings = support.definition().settings();
         if (settings.motion() == EscalatorDefinition.Motion.STOPPED) return null;
-        double next = d + settings.motion().sign * settings.style().speed() / 20;
+        var path = support.path();
+        double next = d + settings.motion().sign * settings.speed() / 20;
+        next = Mth.clamp(next, settings.style().firstEndLength(), path.length() - settings.style().lastEndLength());
         Vec3 step = support.path().sample(next).center().subtract(support.path().sample(d).center());
         if (step.horizontalDistanceSqr() > 1e-8) {
             // 向下探测接触面，保留原版踏步抬升和下坡贴地判定。
             double down = Math.min(-0.125, step.y - 0.125);
             player.move(net.minecraft.world.entity.MoverType.SELF, new Vec3(step.x, down, step.z));
             if (player.position().distanceToSqr(feet) > 1e-8) {
-                var path = support.path();
                 return new RideHeight(owner, path.sample(path.closestHorizontal(player.position())).center().y);
             }
         }
         return null;
+    }
+
+    static boolean movingSurface(EscalatorDefinition.Style style, EscalatorGeometry.Path path, double mileage) {
+        return mileage > style.firstEndLength() + 1e-6 && mileage < path.length() - style.lastEndLength() - 1e-6;
     }
 }

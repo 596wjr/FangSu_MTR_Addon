@@ -142,7 +142,9 @@ public final class EscalatorRenderer {
         void release() { sections.forEach(Segment::release); }
     }
 
-    private record Scene(EscalatorClient.Visible instance, Layout layout, List<Segment> visible, double nearest) { }
+    private record Scene(EscalatorClient.Visible instance, Layout layout, List<Segment> visible) { }
+
+    private record MotionCandidate(Scene scene, Segment section, double distance) { }
 
     private record Animation(Scene scene, List<Segment> sections) { }
 
@@ -180,7 +182,7 @@ public final class EscalatorRenderer {
         }
         prune(tick);
         List<Scene> scenes = scenes(cameraPos, frustum, tick);
-        var animated = updateMotion(scenes, tick, buffered);
+        updateMotion(scenes, cameraPos, tick, buffered);
         var dynamic = new BufferSourceProxy(buffers);
         int uploads = UPLOADS_PER_FRAME;
         for (Scene scene : scenes) {
@@ -209,7 +211,8 @@ public final class EscalatorRenderer {
                     if (section.cluster == null) continue;
                     section.cluster.draw(dynamic, matrix, light);
                     if (stopped || section.end != null) continue;
-                    Prepared moving = animated.contains(section) ? motionMeshes.get(section) : null;
+                    Prepared moving = motionMeshes.get(section);
+                    if (moving != null && section.bounds.distanceToSqr(cameraPos) > MOTION_DISTANCE * MOTION_DISTANCE) moving = null;
                     if (moving != null) {
                         if (section.motion == null) section.motion = new MeshCache();
                         if (section.uploadedMotionTick != readyMotionTick) {
@@ -260,25 +263,22 @@ public final class EscalatorRenderer {
             try {
                 Layout layout = LAYOUTS.computeIfAbsent(id, unused -> layout(instance));
                 if (layout == null) continue;
-                double nearest = Double.POSITIVE_INFINITY;
                 List<Segment> sections = new ArrayList<>();
                 for (Segment section : layout.sections()) {
                     double distance = section.bounds.distanceToSqr(camera);
                     if (!visible(instance.chunks(), section.bounds, distance, frustum)) continue;
                     sections.add(section);
                     section.lastVisible = tick;
-                    if (section.end == null) nearest = Math.min(nearest, distance);
                 }
-                if (!sections.isEmpty()) scenes.add(new Scene(instance, layout, sections, nearest));
+                if (!sections.isEmpty()) scenes.add(new Scene(instance, layout, sections));
             } catch (RuntimeException error) {
                 fail(id, error);
             }
         }
-        scenes.sort(Comparator.comparingDouble(Scene::nearest));
         return scenes;
     }
 
-    private static Set<Segment> updateMotion(List<Scene> scenes, long tick, boolean buffered) {
+    private static void updateMotion(List<Scene> scenes, Vec3 camera, long tick, boolean buffered) {
         if (motionJob != null && motionJob.isDone()) {
             MotionFrame frame = motionJob.join();
             motionMeshes = frame.meshes();
@@ -286,33 +286,42 @@ public final class EscalatorRenderer {
             frame.errors().forEach(EscalatorRenderer::fail);
             motionJob = null;
         }
-        var animated = new HashSet<Segment>();
-        var jobs = new ArrayList<Animation>();
-        long remaining = MOTION_TRIANGLES;
-        for (Scene scene : scenes) {
-            if (scene.nearest() > MOTION_DISTANCE * MOTION_DISTANCE) break;
-            if (scene.instance().definition().settings().motion().sign == 0) continue;
-            var sections = scene.visible().stream().filter(section -> section.end == null).toList();
-            long triangles = 0;
-            for (Segment section : sections) {
-                for (var template : scene.layout().moving()) {
-                    long tiles = (long) Math.ceil((section.to - section.from) / template.length()) + 2;
-                    triangles += tiles * template.triangles().size();
-                }
-            }
-            // A whole visible flight shares a phase to keep adjoining sections closed.
-            if (sections.isEmpty() || triangles > remaining) continue;
-            remaining -= triangles;
-            animated.addAll(sections);
-            jobs.add(new Animation(scene, sections));
-        }
+        if (motionJob != null || motionTick == tick) return;
+        motionTick = tick;
+        List<Animation> jobs = selectMotion(scenes, camera);
         if (jobs.isEmpty()) {
             motionMeshes = Map.of();
-        } else if (motionJob == null && motionTick != tick) {
-            motionTick = tick;
+        } else {
             motionJob = CompletableFuture.supplyAsync(() -> bakeMotion(jobs, tick, buffered), net.minecraft.Util.backgroundExecutor());
         }
-        return animated;
+    }
+
+    private static List<Animation> selectMotion(List<Scene> scenes, Vec3 camera) {
+        Map<Scene, List<Segment>> selected = new java.util.IdentityHashMap<>();
+        List<MotionCandidate> candidates = new ArrayList<>();
+        for (Scene scene : scenes) {
+            if (scene.instance().definition().settings().motion().sign == 0) continue;
+            for (Segment section : scene.visible()) {
+                if (section.end != null) continue;
+                double distance = section.bounds.distanceToSqr(camera);
+                if (distance <= MOTION_DISTANCE * MOTION_DISTANCE) candidates.add(new MotionCandidate(scene, section, distance));
+            }
+        }
+        candidates.sort(Comparator.comparingDouble(MotionCandidate::distance));
+        long remaining = MOTION_TRIANGLES;
+        for (MotionCandidate candidate : candidates) {
+            Segment section = candidate.section();
+            Scene scene = candidate.scene();
+            long triangles = 0;
+            for (var template : scene.layout().moving()) {
+                long tiles = (long) Math.ceil((section.to - section.from) / template.length()) + 1;
+                triangles += tiles * template.triangles().size();
+            }
+            if (triangles > remaining) continue;
+            remaining -= triangles;
+            selected.computeIfAbsent(scene, unused -> new ArrayList<>()).add(section);
+        }
+        return selected.entrySet().stream().map(entry -> new Animation(entry.getKey(), entry.getValue())).toList();
     }
 
     private static MotionFrame bakeMotion(List<Animation> jobs, long tick, boolean buffered) {
@@ -388,11 +397,12 @@ public final class EscalatorRenderer {
             double pitch = template.length();
             double first = layout.from() + phase - Math.floor(phase / pitch) * pitch;
             if (first > layout.from() + 1e-7) first -= pitch;
-            int begin = section.from == layout.from() ? 0 : (int) Math.ceil((section.from - first) / pitch - 1e-7);
+            int begin = section.from == layout.from() ? 0 : (int) Math.floor((section.from - first) / pitch + 1e-7);
             int end = (int) Math.ceil((section.to - first) / pitch - 1e-7);
             for (int tile = begin; tile < end; tile++) {
                 double d = first + tile * pitch;
-                append(out, template, path, layout, d, layout.from(), layout.to(), integrated, trim);
+                EscalatorMeshBuilder.append(out, template, path, layout.origin(), d, layout.from(), layout.to(),
+                        integrated, trim, layout.seams(), section.from, section.to);
             }
         }
     }
@@ -422,11 +432,10 @@ public final class EscalatorRenderer {
         List<EscalatorMeshBuilder.Template> moving = new ArrayList<>();
         moving.add(tread);
         if (templates.containsKey(Part.HANDRAIL)) moving.add(templates.get(Part.HANDRAIL));
-        double overlap = moving.stream().mapToDouble(EscalatorMeshBuilder.Template::length).max().orElse(0);
         for (double base = from; base < to; base += span) {
             double end = Math.min(to, base + span);
             double padding = style.verticalSections() ? radius : radius + 4;
-            sections.add(new Segment(base, end, bounds(path, base, Math.min(to, end + overlap), padding), null));
+            sections.add(new Segment(base, end, bounds(path, base, end, padding), null));
         }
         for (Part part : ENDS) {
             var template = templates.get(part);

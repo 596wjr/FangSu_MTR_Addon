@@ -149,10 +149,16 @@ final class EscalatorMeshBuilder {
 
     static void append(RawModel out, Template template, EscalatorGeometry.Path path, Vec3 origin, double base,
                        double from, double to, boolean integratedEnds, boolean trimRisers, double[] seams) {
+        append(out, template, path, origin, base, from, to, integratedEnds, trimRisers, seams, from, to);
+    }
+
+    static void append(RawModel out, Template template, EscalatorGeometry.Path path, Vec3 origin, double base,
+                       double from, double to, boolean integratedEnds, boolean trimRisers, double[] seams,
+                       double clipFrom, double clipTo) {
         boolean fixed = !integratedEnds && (template.part() == Part.START || template.part() == Part.END);
         boolean step = template.part() == Part.STEP;
         double pitch = template.length();
-        double limit = to - base;
+        double limit = clipTo - base;
         var deformation = new Deformation(path, origin, base, pitch, fixed, step);
         double nearDepth = 1, farDepth = 1;
         if (step && trimRisers) {
@@ -172,7 +178,7 @@ final class EscalatorMeshBuilder {
                 if (heightScale < EPSILON) continue;
             }
             if (!fixed) {
-                if (from > base || template.part() == Part.END) polygon = clip(polygon, from - base, true);
+                if (clipFrom > base || template.part() == Part.END) polygon = clip(polygon, clipFrom - base, true);
                 if (limit < pitch) polygon = clip(polygon, limit, false);
             }
             if (polygon.size() < 3) continue;

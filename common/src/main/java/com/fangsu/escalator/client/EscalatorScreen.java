@@ -31,6 +31,7 @@ final class EscalatorScreen extends ThemedConfigScreen {
     private EscalatorDefinition.Motion motion;
     private String first;
     private String last;
+    private String speed;
     private Component status = text("preview_hint");
     private List<Vec3> dots = List.of();
     private List<BlockPos> conflicts = List.of();
@@ -60,12 +61,14 @@ final class EscalatorScreen extends ThemedConfigScreen {
                     .filter(value -> value.id().toString().equals("fangsu:escalator_2_glass"))
                     .findFirst().orElseGet(() -> EscalatorStyleRegistry.styles().stream().findFirst().orElse(null));
             first = last = Double.toString(EscalatorDefinition.DEFAULT_LANDING_LENGTH);
+            speed = Double.toString(style == null ? 1 : style.speed());
             motion = EscalatorDefinition.Motion.FORWARD;
         } else {
             var settings = original == null ? preset : original.settings();
             style = settings.style();
             first = Double.toString(settings.first());
             last = Double.toString(settings.last());
+            speed = Double.toString(settings.speed());
             motion = settings.motion();
         }
     }
@@ -98,6 +101,7 @@ final class EscalatorScreen extends ThemedConfigScreen {
         y += 23;
         y = input(x, y, width, "first_landing", first, value -> first = value);
         y = input(x, y, width, "last_landing", last, value -> last = value);
+        y = input(x, y, width, "speed", speed, value -> speed = value);
         addEntry(addButton(x, y, width, 18, text("motion", motionName()), button -> {
             motion = motion.next();
             if (token != null || request != null) invalidate();
@@ -139,7 +143,11 @@ final class EscalatorScreen extends ThemedConfigScreen {
         List<ConfigChoiceScreen.Choice> rows = new ArrayList<>();
         choices.forEach((id, value) -> rows.add(new ConfigChoiceScreen.Choice(id, styleName(value))));
         Minecraft.getInstance().setScreen(new ConfigChoiceScreen(this, KEY + "style_title", rows, id -> {
-            style = choices.get(id);
+            var chosen = choices.get(id);
+            if (original == null && (style == null || Double.toString(style.speed()).equals(speed))) {
+                speed = Double.toString(chosen.speed());
+            }
+            style = chosen;
             invalidate();
         }));
     }
@@ -156,7 +164,7 @@ final class EscalatorScreen extends ThemedConfigScreen {
 
     private EscalatorDefinition.Settings settings() {
         if (style == null) throw new IllegalArgumentException("style");
-        return new EscalatorDefinition.Settings(style, Double.parseDouble(first), Double.parseDouble(last), motion);
+        return new EscalatorDefinition.Settings(style, Double.parseDouble(first), Double.parseDouble(last), motion, Double.parseDouble(speed));
     }
 
     private boolean motionOnly() {
@@ -165,7 +173,7 @@ final class EscalatorScreen extends ThemedConfigScreen {
             var value = settings();
             var previous = original.settings();
             return value.style().equals(previous.style()) && value.first() == previous.first()
-                    && value.last() == previous.last() && value.motion() != previous.motion();
+                    && value.last() == previous.last() && (value.motion() != previous.motion() || value.speed() != previous.speed());
         } catch (IllegalArgumentException error) {
             return false;
         }
@@ -193,6 +201,7 @@ final class EscalatorScreen extends ThemedConfigScreen {
         if (motionOnly()) {
             CompoundTag value = target();
             value.putString("motion", motion.name());
+            value.putDouble("speed", settings().speed());
             sendApply("motion", value);
         } else if (token != null && tickNow() < expires) {
             CompoundTag value = new CompoundTag();

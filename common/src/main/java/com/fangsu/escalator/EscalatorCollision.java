@@ -175,17 +175,33 @@ public final class EscalatorCollision {
     }
 
     public static Map<BlockPos, Cell> build(EscalatorDefinition.Style style, EscalatorGeometry.Path path) {
+        return build(style, path, false);
+    }
+
+    static Map<BlockPos, Cell> guards(EscalatorDefinition.Style style, EscalatorGeometry.Path path) {
+        return style.treadOnly() ? build(style, path, true) : Map.of();
+    }
+
+    private static Map<BlockPos, Cell> build(EscalatorDefinition.Style style, EscalatorGeometry.Path path, boolean guards) {
         Raster raster = new Raster();
         for (var entry : style.parts().entrySet()) {
             Part part = entry.getKey();
             boolean end = part == Part.START || part == Part.END;
-            if (style.treadOnly() && (part == Part.BODY || part == Part.HANDRAIL)) continue;
+            if (guards && (part == Part.STEP || part == Part.RAMP)) continue;
+            if (!guards && style.treadOnly() && (part == Part.BODY || part == Part.HANDRAIL)) continue;
             if (part == Part.RAMP && !path.isRamp()
                     || part == Part.STEP && path.isRamp() && style.parts().containsKey(Part.RAMP)) continue;
             var module = entry.getValue();
             for (var configured : module.boxes()) {
-                if (style.treadOnly() && end && configured.maxY() != 0) continue;
-                var box = style.treadOnly() ? treadSurface(configured) : configured;
+                EscalatorDefinition.Box box = configured;
+                if (guards) {
+                    if (box.maxY() <= 0) continue;
+                    box = new EscalatorDefinition.Box(box.minX(), Math.max(0, box.minY()), box.minZ(),
+                            box.maxX(), box.maxY(), box.maxZ());
+                } else if (style.treadOnly()) {
+                    if (end && box.maxY() != 0) continue;
+                    box = treadSurface(box);
+                }
                 if (end) {
                     double base = part == Part.START ? 0 : path.length();
                     if (style.integratedEnds()) raster.sample(path, base, path.length(), box, false);

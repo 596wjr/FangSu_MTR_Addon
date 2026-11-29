@@ -5,6 +5,7 @@ import com.fangsu.blockEntities.BlockEntityEscalatorPart;
 import com.fangsu.client.ClientHooks;
 import com.fangsu.escalator.EscalatorDefinition;
 import com.fangsu.escalator.EscalatorGeometry;
+import com.fangsu.escalator.EscalatorGuardCollision;
 import com.fangsu.escalator.EscalatorManager;
 import com.fangsu.escalator.EscalatorPackets;
 import dev.architectury.event.events.client.ClientTickEvent;
@@ -62,6 +63,7 @@ public final class EscalatorClient {
 
     private static void checkWorld(ClientLevel next) {
         if (world == next) return;
+        if (world != null) EscalatorGuardCollision.clear(world);
         world = next;
         MEMBERS.clear();
         INSTANCES.clear();
@@ -88,6 +90,7 @@ public final class EscalatorClient {
             instance.chunks.computeIfPresent(chunk, (key, count) -> count <= 1 ? null : count - 1);
             if (instance.cells.isEmpty()) {
                 INSTANCES.remove(id);
+                EscalatorGuardCollision.remove(level, id);
                 EscalatorRenderer.remove(id);
             }
         }
@@ -110,6 +113,7 @@ public final class EscalatorClient {
             case "removed" -> {
                 UUID id = message.getUUID("id");
                 INSTANCES.remove(id);
+                EscalatorGuardCollision.remove(world, id);
                 EscalatorRenderer.remove(id);
             }
             case "open_build" -> {
@@ -150,15 +154,18 @@ public final class EscalatorClient {
                 if (previous == null || !sameGeometry(previous, definition)) {
                     instance.path = null;
                     var clientLevel = world;
+                    EscalatorGuardCollision.remove(clientLevel, definition.id());
                     EscalatorRenderer.remove(definition.id());
                     CompletableFuture.supplyAsync(() -> EscalatorGeometry.plan(definition), net.minecraft.Util.backgroundExecutor())
                             .whenComplete((path, error) -> Minecraft.getInstance().execute(() -> {
                                 if (world != clientLevel || INSTANCES.get(definition.id()) != instance
                                         || !sameGeometry(instance.definition, definition)) return;
-                                if (error == null) instance.path = path;
-                                else Main.LOGGER.warn("[FangSu] Could not solve synchronized escalator {}", definition.id(), error);
+                                if (error == null) {
+                                    instance.path = path;
+                                    EscalatorGuardCollision.prepare(clientLevel, definition, path, Minecraft.getInstance());
+                                } else Main.LOGGER.warn("[FangSu] Could not solve synchronized escalator {}", definition.id(), error);
                             }));
-                } else if (previous.settings().motion() != definition.settings().motion()) {
+                } else if ((previous.settings().motion().sign == 0) != (definition.settings().motion().sign == 0)) {
                     EscalatorRenderer.remove(definition.id());
                 }
             }

@@ -163,7 +163,8 @@ public final class EscalatorPackets {
                     int revision = request.getInt("revision");
                     if (op.equals("remove")) EscalatorManager.remove(player, pos, id, revision);
                     else EscalatorManager.editMotion(player, pos, id, revision,
-                            EscalatorDefinition.Motion.valueOf(request.getString("motion")));
+                            EscalatorDefinition.Motion.valueOf(request.getString("motion")),
+                            request.contains("speed", net.minecraft.nbt.Tag.TAG_ANY_NUMERIC) ? request.getDouble("speed") : null);
                     send(player, packet("applied"));
                 }
             }

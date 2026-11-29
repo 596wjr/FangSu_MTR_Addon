@@ -1089,6 +1089,7 @@
   "ui.fangsu.escalator.first_landing": "起点平段长度（格）",
   "ui.fangsu.escalator.last_landing": "终点平段长度（格）",
   "ui.fangsu.escalator.motion": "运行状态  %s",
+  "ui.fangsu.escalator.speed": "速度（格/秒）",
   "ui.fangsu.escalator.motion.forward": "起点到终点",
   "ui.fangsu.escalator.motion.backward": "终点到起点",
   "ui.fangsu.escalator.motion.stopped": "停止",

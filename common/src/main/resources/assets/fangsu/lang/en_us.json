@@ -1100,6 +1100,7 @@
   "ui.fangsu.escalator.first_landing": "Start landing length (blocks)",
   "ui.fangsu.escalator.last_landing": "End landing length (blocks)",
   "ui.fangsu.escalator.motion": "Motion  %s",
+  "ui.fangsu.escalator.speed": "Speed (blocks/s)",
   "ui.fangsu.escalator.motion.forward": "Start to end",
   "ui.fangsu.escalator.motion.backward": "End to start",
   "ui.fangsu.escalator.motion.stopped": "Stopped",

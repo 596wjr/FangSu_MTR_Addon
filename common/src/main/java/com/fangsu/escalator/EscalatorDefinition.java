@@ -201,10 +201,15 @@ public record EscalatorDefinition(UUID id, int revision, Endpoint start, Endpoin
         }
     }
 
-    public record Settings(Style style, double first, double last, Motion motion) {
+    public record Settings(Style style, double first, double last, Motion motion, double speed) {
+        public Settings(Style style, double first, double last, Motion motion) {
+            this(style, first, last, motion, style.speed());
+        }
+
         public Settings {
             bounds(first, 0, 32);
             bounds(last, 0, 32);
+            bounds(speed, 0.1, 3);
         }
 
         public CompoundTag write() {
@@ -213,17 +218,20 @@ public record EscalatorDefinition(UUID id, int revision, Endpoint start, Endpoin
             tag.putDouble("first", first);
             tag.putDouble("last", last);
             tag.putString("motion", motion.name());
+            tag.putDouble("speed", speed);
             return tag;
         }
 
         public static Settings read(CompoundTag tag) {
-            return new Settings(Style.read(tag.getCompound("style")), tag.getDouble("first"), tag.getDouble("last"),
-                    Motion.valueOf(tag.getString("motion")));
+            var style = Style.read(tag.getCompound("style"));
+            return new Settings(style, tag.getDouble("first"), tag.getDouble("last"),
+                    Motion.valueOf(tag.getString("motion")),
+                    tag.contains("speed", Tag.TAG_ANY_NUMERIC) ? tag.getDouble("speed") : style.speed());
         }
     }
 
     public double phase(double tick) {
-        return phaseOffset + (tick - phaseTick) * settings.style().speed() * settings.motion().sign / 20;
+        return phaseOffset + (tick - phaseTick) * settings.speed() * settings.motion().sign / 20;
     }
 
     public EscalatorDefinition withSettings(Settings changed, long tick) {
