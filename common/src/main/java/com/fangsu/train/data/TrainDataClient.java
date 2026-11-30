@@ -25,6 +25,7 @@ public final class TrainDataClient {
         int lastSeen;
         int lastWatch = -100;
         boolean initial;
+        boolean received;
     }
 
     private TrainDataClient() {}
@@ -40,7 +41,8 @@ public final class TrainDataClient {
                 Entry entry = ENTRIES.get(id);
                 if (entry != null && level != null && dimension.equals(level.dimension().location())) {
                     entry.snapshot = snapshot;
-                    entry.initial = initial;
+                    entry.initial = initial || !entry.received;
+                    entry.received = true;
                 }
             });
         });
@@ -78,7 +80,7 @@ public final class TrainDataClient {
         if (level == null || client.getConnection() == null) return TrainDataSnapshot.EMPTY;
         Entry entry = ENTRIES.computeIfAbsent(id, ignored -> new Entry());
         entry.lastSeen = tick;
-        if (tick - entry.lastWatch >= 100) {
+        if (tick - entry.lastWatch >= (entry.received ? 100 : 20)) {
             entry.lastWatch = tick;
             FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
             buf.writeLong(id);
