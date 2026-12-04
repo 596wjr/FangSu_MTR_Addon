@@ -157,8 +157,7 @@ public abstract class DashboardStopStatusMixin extends ScreenMapper implements R
         ((RouteMapSelection) (Object) widgetMap).fangsu$selectBypass(null);
     }
 
-    // DashboardScreen 覆盖的原版方法在开发环境、Fabric 和 Forge 中使用不同名称。
-    @Inject(method = {"tick()V", "method_25393()V", "m_86600_()V"}, at = @At("RETURN"))
+    @Inject(method = "tick()V", at = @At("RETURN"), remap = true)
     private void fangsu$clearNativeRows(CallbackInfo ci) {
         if (!buttonTabRoutes.active) {
             dashboardList.setData(java.util.List.<mtr.data.NameColorDataBase>of(), false, false, false, false, false, false);
@@ -210,7 +209,7 @@ public abstract class DashboardStopStatusMixin extends ScreenMapper implements R
         return super.mouseClicked(x, y, button);
     }
 
-    @Inject(method = {"mouseScrolled(DDD)Z", "method_25401(DDD)Z", "m_6050_(DDD)Z"}, at = @At("HEAD"), cancellable = true)
+    @Inject(method = "mouseScrolled(DDD)Z", at = @At("HEAD"), cancellable = true, remap = true)
     private void fangsu$scroll(double x, double y, double amount, CallbackInfoReturnable<Boolean> cir) {
         if (fangsu$inside(x, y)) {
             final int rowCount = fangsu$rows().size();
