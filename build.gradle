@@ -183,8 +183,6 @@ subprojects {
 //        modImplementation "maven.modrinth:mtr-nte:$rootProject.nte_version"
 //        compileOnly 'javax.annotation:javax.annotation-api:1.3.2'
 
-        compileOnly "maven.modrinth:minecraft-transit-railway:${rootProject.mtr_version_forge}"
-
         compileOnly("org.graalvm.sdk:graal-sdk:${rootProject.graaljsVersion}")
         compileOnly("org.graalvm.truffle:truffle-api:${rootProject.graaljsVersion}")
         compileOnly("org.graalvm.js:js-language:${rootProject.graaljsVersion}")

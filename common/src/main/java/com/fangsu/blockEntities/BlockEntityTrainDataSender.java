@@ -42,7 +42,6 @@ public final class BlockEntityTrainDataSender extends BlockEntity {
 
     @Override
     public void setRemoved() {
-        if (level instanceof ServerLevel serverLevel) TrainDataRuntime.forget(serverLevel, worldPosition);
         registered = false;
         super.setRemoved();
     }

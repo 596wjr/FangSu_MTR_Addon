@@ -157,7 +157,7 @@ public abstract class DashboardStopStatusMixin extends ScreenMapper implements R
         ((RouteMapSelection) (Object) widgetMap).fangsu$selectBypass(null);
     }
 
-    @Inject(method = "tick", at = @At("RETURN"))
+    @Inject(method = "tick()V", at = @At("RETURN"), remap = true)
     private void fangsu$clearNativeRows(CallbackInfo ci) {
         if (!buttonTabRoutes.active) {
             dashboardList.setData(java.util.List.<mtr.data.NameColorDataBase>of(), false, false, false, false, false, false);
@@ -209,7 +209,7 @@ public abstract class DashboardStopStatusMixin extends ScreenMapper implements R
         return super.mouseClicked(x, y, button);
     }
 
-    @Inject(method = "mouseScrolled", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "mouseScrolled(DDD)Z", at = @At("HEAD"), cancellable = true, remap = true)
     private void fangsu$scroll(double x, double y, double amount, CallbackInfoReturnable<Boolean> cir) {
         if (fangsu$inside(x, y)) {
             final int rowCount = fangsu$rows().size();
