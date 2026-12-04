@@ -148,6 +148,10 @@ public class BlockbenchModelLoader {
 	// ==================== 读取 ====================
 
 	static Geometry geometry(ResourceManager resourceManager, ResourceLocation location, JsonObject root) {
+		return geometry(resourceManager, location, root, false);
+	}
+
+	static Geometry geometry(ResourceManager resourceManager, ResourceLocation location, JsonObject root, boolean useTexturePaths) {
 		float texW = 64, texH = 64;
 		if (root.has("resolution") && root.get("resolution").isJsonObject()) {
 			JsonObject res = root.getAsJsonObject("resolution");
@@ -155,7 +159,7 @@ public class BlockbenchModelLoader {
 			texH = res.has("height") ? res.get("height").getAsFloat() : 64;
 		}
 
-		// ---- 贴图表：索引 -> 候选纹理文件名（优先 name，其次 relative_path 文件名部分，忽略绝对路径）----
+		// 列车优先查找资源包中的相对路径，再沿用按文件名匹配的规则。
 		List<String[]> textureCandidates = new ArrayList<>();
 		if (root.has("textures") && root.get("textures").isJsonArray()) {
 			for (JsonElement t : root.getAsJsonArray("textures")) {
@@ -164,6 +168,7 @@ public class BlockbenchModelLoader {
 						? tex.get("name").getAsString() : null;
 				String rp = tex.has("relative_path") && tex.get("relative_path").isJsonPrimitive()
 						? tex.get("relative_path").getAsString() : null;
+				String relative = useTexturePaths && rp != null && !rp.startsWith("/") && !rp.startsWith("\\") && !rp.contains(":") ? rp : null;
 				if (rp != null) {
 					// 只取文件名部分，丢弃可能存在的目录/绝对路径
 					int idx = Math.max(rp.lastIndexOf('/'), rp.lastIndexOf('\\'));
@@ -171,7 +176,7 @@ public class BlockbenchModelLoader {
 				}
 				// 去重：name 与 relative_path 相同只留一个
 				if (name != null && name.equals(rp)) rp = null;
-				textureCandidates.add(new String[]{name, rp});
+				textureCandidates.add(new String[]{relative, name, rp});
 			}
 		}
 		// 解析每个纹理为可用的资源路径（按候选顺序找第一个存在的）
@@ -202,11 +207,14 @@ public class BlockbenchModelLoader {
 		return parsed.getAsJsonObject();
 	}
 
-	/** 按候选文件名（name 优先，其次 relative_path 文件名）在 bbmodel 同目录解析第一个存在的贴图资源。 */
+	/** 从 bbmodel 所在目录解析第一个存在的候选贴图。 */
 	private static ResourceLocation resolveTextureLocation(ResourceManager resourceManager, ResourceLocation bbmodelLocation, String[] candidates) {
+		// 根目录模型也按同命名空间内的相对路径解析。
+		ResourceLocation base = bbmodelLocation.getPath().contains("/") ? bbmodelLocation
+				: new ResourceLocation(bbmodelLocation.getNamespace(), "./" + bbmodelLocation.getPath());
 		for (String candidate : candidates) {
 			if (StringUtils.isEmpty(candidate)) continue;
-			ResourceLocation tex = ResourceUtil.resolveRelativePath(bbmodelLocation, candidate, ".png");
+			ResourceLocation tex = ResourceUtil.resolveRelativePath(base, candidate, ".png");
 			if (hasResource(resourceManager, tex)) return tex;
 		}
 		return null;
