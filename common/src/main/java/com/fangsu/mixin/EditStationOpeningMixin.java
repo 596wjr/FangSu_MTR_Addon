@@ -22,6 +22,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(value = EditStationScreen.class, remap = false)
 public abstract class EditStationOpeningMixin extends ScreenMapper {
+    @Unique private static final int FANGSU_OPENING_ROW_HEIGHT = 20;
     @Unique private Station fangsu$station;
     @Unique private Checkbox fangsu$deferredCheckbox;
 
@@ -34,22 +35,33 @@ public abstract class EditStationOpeningMixin extends ScreenMapper {
         fangsu$station = station;
     }
 
-    @ModifyConstant(method = {"init", "changeEditingExit"}, constant = @Constant(intValue = 70))
-    private int fangsu$moveExitPanels(int y) {
-        return y + 20;
+    @ModifyConstant(method = "init()V", constant = @Constant(intValue = 70), remap = true)
+    private int fangsu$moveInitialExitPanels(int y) {
+        return y + FANGSU_OPENING_ROW_HEIGHT;
     }
 
-    @ModifyConstant(method = "render", constant = {@Constant(intValue = 50), @Constant(intValue = 56)})
+    @ModifyConstant(method = "changeEditingExit", constant = @Constant(intValue = 70))
+    private int fangsu$moveExitPanelsAfterSelection(int y) {
+        return y + FANGSU_OPENING_ROW_HEIGHT;
+    }
+
+    //#if MC_VERSION >= 12000
+    @ModifyConstant(method = "render(Lnet/minecraft/client/gui/GuiGraphics;IIF)V",
+            constant = {@Constant(intValue = 50), @Constant(intValue = 56)}, remap = true)
+    //#else
+    //$$ @ModifyConstant(method = "render(Lcom/mojang/blaze3d/vertex/PoseStack;IIF)V",
+    //$$         constant = {@Constant(intValue = 50), @Constant(intValue = 56)}, remap = true)
+    //#endif
     private int fangsu$moveExitHeadings(int y) {
-        return y + 20;
+        return y + FANGSU_OPENING_ROW_HEIGHT;
     }
 
-    @Inject(method = "init", at = @At("RETURN"))
+    @Inject(method = "init()V", at = @At("RETURN"), remap = true)
     private void fangsu$addOpeningCheckbox(CallbackInfo ci) {
         final boolean deferred = fangsu$deferredCheckbox == null
                 ? StationOpening.isDeferred(fangsu$station) : fangsu$deferredCheckbox.selected();
         final var label = ComponentHelper.translatable("ui.fangsu.station.deferred");
-        fangsu$deferredCheckbox = new Checkbox(6, 44, font.width(label) + 25, 20, label, deferred);
+        fangsu$deferredCheckbox = new Checkbox(6, 44, font.width(label) + 25, FANGSU_OPENING_ROW_HEIGHT, label, deferred);
         addDrawableChild(fangsu$deferredCheckbox);
     }
 

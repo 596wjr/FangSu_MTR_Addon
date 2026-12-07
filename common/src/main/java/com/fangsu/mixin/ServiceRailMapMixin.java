@@ -42,10 +42,11 @@ public abstract class ServiceRailMapMixin implements RouteMapSelection {
     @Shadow @Final private Font textRenderer;
     @Shadow @Final private TransportMode transportMode;
 
-    @Inject(method = "render", at = @At("RETURN"))
     //#if MC_VERSION >= 12000
+    @Inject(method = "render(Lnet/minecraft/client/gui/GuiGraphics;IIF)V", at = @At("RETURN"), remap = true)
     private void fangsu$renderBypass(net.minecraft.client.gui.GuiGraphics graphics, int mouseX, int mouseY, float delta, CallbackInfo ci) {
     //#else
+    //$$ @Inject(method = "render(Lcom/mojang/blaze3d/vertex/PoseStack;IIF)V", at = @At("RETURN"), remap = true)
     //$$ private void fangsu$renderBypass(com.mojang.blaze3d.vertex.PoseStack graphics, int mouseX, int mouseY, float delta, CallbackInfo ci) {
     //#endif
         final var context = GraphicContext.of(graphics);
@@ -64,7 +65,7 @@ public abstract class ServiceRailMapMixin implements RouteMapSelection {
         });
     }
 
-    @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "mouseClicked(DDI)Z", at = @At("HEAD"), cancellable = true, remap = true)
     private void fangsu$editBypass(double mouseX, double mouseY, int button, CallbackInfoReturnable<Boolean> cir) {
         if (button != 0 || !ClientData.hasPermission() || !((GuiEventListener) (Object) this).isMouseOver(mouseX, mouseY)) {
             return;
