@@ -218,7 +218,7 @@ public abstract class BasicConfigScreen extends Screen {
         //$$ public void render(com.mojang.blaze3d.vertex.PoseStack poseStack, int mouseX, int mouseY, float partialTick) {
         //$$     GraphicContext g = GraphicContext.of(poseStack);
         //#endif
-        if (pendingRebuild) rebuildWidgets();
+        if (pendingRebuild) rebuildConfigWidgets();
         if (frame == null || Minecraft.getInstance().level == null) {
             //#if MC_VERSION >= 12000
             renderBackground(graphics);
@@ -300,7 +300,7 @@ public abstract class BasicConfigScreen extends Screen {
         return draggingScrollbar;
     }
 
-    private void rebuildWidgets() {
+    private void rebuildConfigWidgets() {
         Object focusKey = null;
         for (ScrollEntry entry : entries) {
             if (entry.widget == getFocused()) {
