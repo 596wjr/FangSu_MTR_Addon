@@ -6,6 +6,8 @@
   "plugin": "com.fangsu.mixin.FangSuMixinPlugin",
   "client": [
     "JonModelTrainPartsMixin",
+    "FreeTrainModelRenderMixin",
+    "LegacyTrainPartsAccessor",
     "EditStationOpeningMixin",
     "EditRouteServiceMixin",
     "DashboardStopStatusMixin",
@@ -35,9 +37,11 @@
     "GameRendererTiltMixin",
     "TrainRendererBaseCameraMixin",
     "PlatformOverlayWorldMixin",
-    "PlatformFrustumAccessor"
+    "PlatformFrustumAccessor",
+    "TicketItemRendererMixin"
   ],
   "mixins": [
+    "TicketMachineChunkMixin",
     "TrainTrackAccessor",
     "TrainDataServerMixin",
     "StationOpeningMixin",

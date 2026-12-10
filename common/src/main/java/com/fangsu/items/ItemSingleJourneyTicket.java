@@ -8,17 +8,19 @@ import com.fangsu.ticketSystem.SingleJourneyTicketData;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.level.Level;
 
 import java.util.List;
 
-public class ItemSingleJourneyTicket extends Item implements TicketItem {
+public class ItemSingleJourneyTicket extends ItemPreviewableTicket implements TicketItem {
     public ItemSingleJourneyTicket() {
-        super(com.fangsu.utils.RegisterUtil.tabProps(new Item.Properties().stacksTo(1)));
+        super(com.fangsu.utils.RegisterUtil.tabProps(new Properties().stacksTo(1)));
     }
+
+    @Override
+    public Component getName(ItemStack stack) { return ItemNetworkTicket.productName(stack, super.getName(stack)); }
 
     @Override
     public boolean enter(Level world, Player player, ItemStack stack, FareInfo info) {
@@ -90,6 +92,7 @@ public class ItemSingleJourneyTicket extends Item implements TicketItem {
             List<Component> tooltip,
             TooltipFlag flag
     ) {
+        if (stack.getTag()!=null && stack.getTag().contains(com.fangsu.ticketSystem.v2.TicketCards.KEY)) { ItemNetworkTicket.tooltip(stack, tooltip); return; }
         CompoundTag tag = stack.getTag();
         if (tag == null) return;
 

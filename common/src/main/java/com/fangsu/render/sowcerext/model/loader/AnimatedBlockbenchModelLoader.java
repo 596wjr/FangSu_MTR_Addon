@@ -1,6 +1,7 @@
 package com.fangsu.render.sowcerext.model.loader;
 
 import com.fangsu.Main;
+import com.fangsu.render.sowcer.math.Matrix4f;
 import com.fangsu.render.sowcerext.model.RawModel;
 import com.fangsu.render.sowcerext.model.animation.AnimatedBlockbenchModel;
 import com.fangsu.render.sowcerext.model.animation.AnimatedModelNode;
@@ -20,6 +21,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 public final class AnimatedBlockbenchModelLoader {
@@ -33,12 +35,18 @@ public final class AnimatedBlockbenchModelLoader {
         if (!format.startsWith("4.") && !format.startsWith("5.")) {
             throw new IOException("Unsupported Blockbench format " + format + ": " + location);
         }
-        return new Reader(manager, location, root, flipV).read(format, meta.get("model_format").getAsString());
+        return new Reader(manager, location, root, flipV, false).read(format, meta.get("model_format").getAsString());
+    }
+
+    public static AnimatedBlockbenchModel loadTrainDoor(ResourceManager manager, ResourceLocation location,
+                                                        JsonObject tree, String group, Set<String> clips) {
+        return new Reader(manager, location, tree, false, true).readTrainDoor(group, clips);
     }
 
     private static final class Reader {
         private final ResourceLocation location;
         private final boolean flipV;
+        private final boolean trainDoor;
         private final JsonObject root;
         private final BlockbenchModelLoader.Geometry geometry;
         private final Map<String, JsonObject> groups = new HashMap<>();
@@ -47,11 +55,12 @@ public final class AnimatedBlockbenchModelLoader {
         private final Map<String, Integer> indices = new HashMap<>();
         private final List<AnimatedModelNode> nodes = new ArrayList<>();
 
-        Reader(ResourceManager manager, ResourceLocation location, JsonObject root, boolean flipV) {
+        Reader(ResourceManager manager, ResourceLocation location, JsonObject root, boolean flipV, boolean trainDoor) {
             this.location = location;
             this.root = root;
             this.flipV = flipV;
-            geometry = BlockbenchModelLoader.geometry(manager, location, root);
+            this.trainDoor = trainDoor;
+            geometry = BlockbenchModelLoader.geometry(manager, location, root, trainDoor);
             index(array(root, "groups"), groups);
             index(array(root, "elements"), elements);
             index(array(root, "outliner"), outlines);
@@ -76,6 +85,34 @@ public final class AnimatedBlockbenchModelLoader {
             return new AnimatedBlockbenchModel(format, modelFormat, nodes, clips);
         }
 
+        AnimatedBlockbenchModel readTrainDoor(String groupName, Set<String> clipNames) {
+            for (JsonElement entry : array(root, "outliner")) {
+                JsonObject group = entry.getAsJsonObject();
+                if (!groupName.equals(group.get("name").getAsString())) continue;
+                readNode(group.get("uuid").getAsString(), -1, Vector.ZERO, vector(group, "origin"),
+                        vector(group, "rotation"), "", array(group, "children"));
+                break;
+            }
+            Map<String, AnimationClip> clips = new LinkedHashMap<>();
+            for (JsonElement entry : array(root, "animations")) {
+                JsonObject animation = entry.getAsJsonObject();
+                String clipName = animation.get("name").getAsString();
+                if (!clipNames.contains(clipName)) continue;
+                AnimationClip clip = readClip(animation, clipName);
+                if (clip.length() > 0) {
+                    if (clips.putIfAbsent(clipName, clip) != null) throw new IllegalArgumentException("Duplicate clip name " + clipName);
+                }
+            }
+            for (String clipName : clipNames) {
+                if (!clips.containsKey(clipName)) throw new IllegalArgumentException("Missing or empty animation " + clipName);
+            }
+            if (clips.values().stream().flatMap(clip -> clip.tracks().values().stream()).noneMatch(channels ->
+                    !channels.position().isEmpty() || !channels.rotation().isEmpty() || !channels.scale().isEmpty())) {
+                throw new IllegalArgumentException("No usable keyframes for " + groupName + " in " + clipNames);
+            }
+            return new AnimatedBlockbenchModel("", "free", nodes, clips);
+        }
+
         private void readNode(String id, int parent, Vector parentOrigin, Vector origin, Vector rotation,
                               String renderType, JsonArray children) {
             int nodeIndex = nodes.size();
@@ -86,7 +123,14 @@ public final class AnimatedBlockbenchModelLoader {
             for (JsonElement child : children) {
                 if (!child.isJsonPrimitive()) continue;
                 JsonObject element = elements.get(child.getAsString());
-                if (element != null) geometry.append(model, element, renderType);
+                if (element == null) continue;
+                if (trainDoor) {
+                    RawModel mesh = new RawModel();
+                    geometry.append(mesh, element, renderType);
+                    model.appendTransformed(mesh, TrainBlockbenchModel.transform(new Matrix4f(), element), -1, 0);
+                } else {
+                    geometry.append(model, element, renderType);
+                }
             }
             if (!model.meshList.isEmpty()) {
                 if (flipV) model.applyUVMirror(false, true);
@@ -122,6 +166,7 @@ public final class AnimatedBlockbenchModelLoader {
             JsonObject animators = animation.getAsJsonObject("animators");
             for (Map.Entry<String, JsonElement> entry : animators.entrySet()) {
                 Integer index = indices.get(entry.getKey());
+                if (index == null && trainDoor) continue; // 同一个片段可以包含多个车门组。
                 if (index == null) throw new IllegalArgumentException("Unknown animation group " + entry.getKey());
                 JsonObject animator = entry.getValue().getAsJsonObject();
                 if ((animator.has("rotation_global") && animator.get("rotation_global").getAsBoolean())
@@ -157,7 +202,7 @@ public final class AnimatedBlockbenchModelLoader {
         for (JsonElement entry : entries) {
             if (entry.isJsonObject()) {
                 JsonObject object = entry.getAsJsonObject();
-                target.put(object.get("uuid").getAsString(), object);
+                if (object.has("uuid")) target.put(object.get("uuid").getAsString(), object);
             }
         }
     }
