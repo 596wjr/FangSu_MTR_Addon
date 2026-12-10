@@ -12,6 +12,7 @@ import com.fangsu.items.ModItems;
 import com.fangsu.mappings.ComponentHelper;
 import com.fangsu.platform.PlatformBlockSnapshot;
 import com.fangsu.platform.PlatformPlacementPolicy;
+import dev.architectury.event.events.common.BlockEvent;
 import dev.architectury.event.events.common.TickEvent;
 import dev.architectury.event.events.common.InteractionEvent;
 import dev.architectury.event.EventResult;
@@ -23,6 +24,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -84,6 +86,12 @@ public final class EscalatorManager {
                 BlockEscalatorPart.removeFinish(actor, part);
             }
             return EventResult.interruptFalse();
+        });
+        BlockEvent.BREAK.register((level, pos, state, player, xp) -> {
+            if (!state.is(ModBlocks.BLOCK_ESCALATOR_PART.get()) || !(level instanceof ServerLevel server)
+                    || !(level.getBlockEntity(pos) instanceof BlockEntityEscalatorPart part)
+                    || part.members().isEmpty()) return EventResult.pass();
+            return breakPart(server, pos, state, player, part);
         });
         TickEvent.SERVER_POST.register(server -> {
             int size = Math.min(LOADED.size(), 1024);
@@ -252,17 +260,37 @@ public final class EscalatorManager {
         EscalatorPackets.publish(level, committed);
     }
 
-    static void remove(ServerPlayer player, BlockPos pos, UUID owner, int revision) {
-        var entry = editTarget(player, pos, owner);
-        if (entry.definition().revision() != revision) throw new IllegalArgumentException("stale");
-        ServerLevel level = (ServerLevel) player.getCommandSenderWorld();
-        Set<BlockPos> cells = new HashSet<>();
-        for (long cell : entry.cells()) {
-            BlockPos target = BlockPos.of(cell);
-            if (!PlatformPlacementPolicy.accessible(level, player, target)) throw new IllegalArgumentException("unavailable");
-            cells.add(target);
+    private static EventResult breakPart(ServerLevel level, BlockPos pos, BlockState state, ServerPlayer player,
+                                         BlockEntityEscalatorPart part) {
+        if (!player.getMainHandItem().getItem().canAttackBlock(state, level, pos, player)) {
+            return EventResult.interruptFalse();
         }
-        mutate(level, cells, owner, Map.of(), revision, false, Set.of(), Set.of());
+        boolean shared = part.members().size() > 1;
+        UUID owner = shared ? BlockEscalatorPart.targetOwner(player, part) : part.members().keySet().iterator().next();
+        try {
+            if (owner == null) throw new IllegalArgumentException("reach");
+            var entry = target(player, pos, owner, false);
+            Set<BlockPos> cells = new HashSet<>();
+            for (long packed : entry.cells()) {
+                BlockPos cell = BlockPos.of(packed);
+                if (!PlatformPlacementPolicy.accessible(level, player, cell)) throw new IllegalArgumentException("unavailable");
+                cells.add(cell);
+            }
+            if (!shared) {
+                // 原版完成破坏后，onRemove 会安排整台扶梯的清理。
+                return EventResult.pass();
+            }
+            // 共用格仍由其他扶梯占用，不能让原版移除整格。
+            remove(level, owner, entry, cells);
+            level.levelEvent(null, 2001, pos, Block.getId(state));
+        } catch (IllegalArgumentException error) {
+            player.displayClientMessage(ComponentHelper.translatable("ui.fangsu.escalator.error." + error.getMessage()), true);
+        }
+        return EventResult.interruptFalse();
+    }
+
+    private static void remove(ServerLevel level, UUID owner, EscalatorData.Entry entry, Set<BlockPos> cells) {
+        mutate(level, cells, owner, Map.of(), entry.definition().revision(), false, Set.of(), Set.of());
         EscalatorData.get(level).remove(owner);
         EscalatorGuardCollision.remove(level, owner);
         EscalatorPackets.removed(level, owner);
@@ -427,10 +455,7 @@ public final class EscalatorManager {
             var pos = BlockPos.of(packed);
             if (level.hasChunkAt(pos) && members(level, pos).containsKey(id)) loaded.add(pos);
         }
-        mutate(level, loaded, id, Map.of(), entry.definition().revision(), false, Set.of(), Set.of());
-        data.remove(id);
-        EscalatorGuardCollision.remove(level, id);
-        EscalatorPackets.removed(level, id);
+        remove(level, id, entry, loaded);
     }
 
     public static void partLoaded(ServerLevel level, BlockPos pos) {

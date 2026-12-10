@@ -1107,8 +1107,6 @@
   "ui.fangsu.escalator.motion.forward": "Start to end",
   "ui.fangsu.escalator.motion.backward": "End to start",
   "ui.fangsu.escalator.motion.stopped": "Stopped",
-  "ui.fangsu.escalator.remove": "Remove escalator",
-  "ui.fangsu.escalator.confirm_remove": "Confirm removal",
   "ui.fangsu.escalator.pending": "Waiting for server…",
   "ui.fangsu.escalator.ready": "Slope %s° · %s occupied cells",
   "ui.fangsu.escalator.applied": "Escalator updated",

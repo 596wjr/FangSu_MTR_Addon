@@ -157,12 +157,11 @@ public final class EscalatorPackets {
                         com.fangsu.blocks.BlockEscalatorPart.removeFinish(player, part);
                     }
                 }
-                case "remove", "motion" -> {
+                case "motion" -> {
                     UUID id = request.getUUID("id");
                     BlockPos pos = BlockPos.of(request.getLong("pos"));
                     int revision = request.getInt("revision");
-                    if (op.equals("remove")) EscalatorManager.remove(player, pos, id, revision);
-                    else EscalatorManager.editMotion(player, pos, id, revision,
+                    EscalatorManager.editMotion(player, pos, id, revision,
                             EscalatorDefinition.Motion.valueOf(request.getString("motion")),
                             request.contains("speed", net.minecraft.nbt.Tag.TAG_ANY_NUMERIC) ? request.getDouble("speed") : null);
                     send(player, packet("applied"));

@@ -29,13 +29,15 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
+import java.util.UUID;
+
 public final class BlockEscalatorPart extends Block implements EntityBlock {
     public BlockEscalatorPart() {
         super(BlockBehaviour.Properties.of(
                 //#if MC_VERSION < 12000
                 //$$ net.minecraft.world.level.material.Material.METAL
                 //#endif
-        ).strength(-1, 3_600_000).noLootTable().noOcclusion().dynamicShape()
+        ).strength(2, 3_600_000).noLootTable().noOcclusion().dynamicShape()
                 .isSuffocating((state, level, pos) -> false).isViewBlocking((state, level, pos) -> false)
                 //#if MC_VERSION >= 12000
                 .pushReaction(PushReaction.BLOCK)
@@ -108,10 +110,20 @@ public final class BlockEscalatorPart extends Block implements EntityBlock {
     }
 
     public static boolean targetsFinish(Player player, BlockEntityEscalatorPart part) {
+        if (part.finish() == null) return false;
+        BlockHitResult hit = partHit(player, part);
+        return hit != null && part.hitsFinish(player.getEyePosition(), finishRayEnd(player, hit));
+    }
+
+    public static UUID targetOwner(Player player, BlockEntityEscalatorPart part) {
+        BlockHitResult hit = partHit(player, part);
+        return hit == null ? null : part.hit(player.getEyePosition(), finishRayEnd(player, hit));
+    }
+
+    private static BlockHitResult partHit(Player player, BlockEntityEscalatorPart part) {
         double reach = player.getAbilities().instabuild ? 5 : 4.5;
-        return part.finish() != null && player.pick(reach, 1, false) instanceof BlockHitResult hit
-                && hit.getBlockPos().equals(part.getBlockPos())
-                && part.hitsFinish(player.getEyePosition(), finishRayEnd(player, hit));
+        return player.pick(reach, 1, false) instanceof BlockHitResult hit && hit.getBlockPos().equals(part.getBlockPos())
+                ? hit : null;
     }
 
     public static void removeFinish(ServerPlayer actor, BlockEntityEscalatorPart part) {

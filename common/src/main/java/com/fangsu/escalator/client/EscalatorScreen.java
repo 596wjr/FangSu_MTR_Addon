@@ -39,7 +39,6 @@ final class EscalatorScreen extends ThemedConfigScreen {
     private UUID request;
     private long expires;
     private boolean applying;
-    private boolean removing;
     private Button previewButton;
     private Button applyButton;
 
@@ -107,18 +106,6 @@ final class EscalatorScreen extends ThemedConfigScreen {
             if (token != null || request != null) invalidate();
             requestRebuild();
         }), y);
-        if (original != null) {
-            y += 24;
-            Button remove = danger(addButton(x, y, width, 18, text(removing ? "confirm_remove" : "remove"), button -> {
-                if (removing) sendApply("remove", target());
-                else {
-                    removing = true;
-                    requestRebuild();
-                }
-            }));
-            remove.active = !applying;
-            addEntry(remove, y);
-        }
     }
 
     private int input(int x, int y, int width, String field, String value, Consumer<String> edit) {
@@ -291,7 +278,6 @@ final class EscalatorScreen extends ThemedConfigScreen {
         token = null;
         dots = List.of();
         conflicts = List.of();
-        removing = false;
         status = text("preview_hint");
     }
 

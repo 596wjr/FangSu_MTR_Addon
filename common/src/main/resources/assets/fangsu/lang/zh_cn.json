@@ -1096,8 +1096,6 @@
   "ui.fangsu.escalator.motion.forward": "起点到终点",
   "ui.fangsu.escalator.motion.backward": "终点到起点",
   "ui.fangsu.escalator.motion.stopped": "停止",
-  "ui.fangsu.escalator.remove": "拆除扶梯",
-  "ui.fangsu.escalator.confirm_remove": "确认拆除本台扶梯",
   "ui.fangsu.escalator.pending": "正在等待服务端…",
   "ui.fangsu.escalator.ready": "坡度 %s° · 占用 %s 格",
   "ui.fangsu.escalator.applied": "扶梯已更新",
