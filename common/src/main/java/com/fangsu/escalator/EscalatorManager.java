@@ -75,8 +75,9 @@ public final class EscalatorManager {
         InteractionEvent.LEFT_CLICK_BLOCK.register((player, hand, pos, face) -> {
             if (hand != InteractionHand.MAIN_HAND || player.isSpectator()) return EventResult.pass();
             var level = player.getCommandSenderWorld();
+            if (!level.getBlockState(pos).is(ModBlocks.BLOCK_ESCALATOR_PART.get())) return EventResult.pass();
             if (!(level.getBlockEntity(pos) instanceof BlockEntityEscalatorPart part)
-                    || !BlockEscalatorPart.targetsFinish(player, part)) return EventResult.pass();
+                    || !BlockEscalatorPart.targetsFinish(player, part)) return EventResult.interruptFalse();
             if (level.isClientSide) {
                 CompoundTag request = new CompoundTag();
                 request.putString("dimension", level.dimension().location().toString());
@@ -87,12 +88,20 @@ public final class EscalatorManager {
             }
             return EventResult.interruptFalse();
         });
-        BlockEvent.BREAK.register((level, pos, state, player, xp) -> {
-            if (!state.is(ModBlocks.BLOCK_ESCALATOR_PART.get()) || !(level instanceof ServerLevel server)
-                    || !(level.getBlockEntity(pos) instanceof BlockEntityEscalatorPart part)
-                    || part.members().isEmpty()) return EventResult.pass();
-            return breakPart(server, pos, state, player, part);
+        InteractionEvent.RIGHT_CLICK_BLOCK.register((player, hand, pos, face) -> {
+            if (hand != InteractionHand.MAIN_HAND || !player.isShiftKeyDown() || player.isSpectator()) {
+                return EventResult.pass();
+            }
+            var level = player.getCommandSenderWorld();
+            if (!level.getBlockState(pos).is(ModBlocks.BLOCK_ESCALATOR_PART.get())) return EventResult.pass();
+            if (player instanceof ServerPlayer actor && level instanceof ServerLevel server
+                    && level.getBlockEntity(pos) instanceof BlockEntityEscalatorPart part && !part.members().isEmpty()) {
+                dismantle(server, pos, actor, part);
+            }
+            return EventResult.interruptTrue();
         });
+        BlockEvent.BREAK.register((level, pos, state, player, xp) ->
+                state.is(ModBlocks.BLOCK_ESCALATOR_PART.get()) ? EventResult.interruptFalse() : EventResult.pass());
         TickEvent.SERVER_POST.register(server -> {
             int size = Math.min(LOADED.size(), 1024);
             for (int i = 0; i < size; i++) {
@@ -260,13 +269,9 @@ public final class EscalatorManager {
         EscalatorPackets.publish(level, committed);
     }
 
-    private static EventResult breakPart(ServerLevel level, BlockPos pos, BlockState state, ServerPlayer player,
-                                         BlockEntityEscalatorPart part) {
-        if (!player.getMainHandItem().getItem().canAttackBlock(state, level, pos, player)) {
-            return EventResult.interruptFalse();
-        }
-        boolean shared = part.members().size() > 1;
-        UUID owner = shared ? BlockEscalatorPart.targetOwner(player, part) : part.members().keySet().iterator().next();
+    private static void dismantle(ServerLevel level, BlockPos pos, ServerPlayer player, BlockEntityEscalatorPart part) {
+        UUID owner = part.members().size() > 1
+                ? BlockEscalatorPart.targetOwner(player, part) : part.members().keySet().iterator().next();
         try {
             if (owner == null) throw new IllegalArgumentException("reach");
             var entry = target(player, pos, owner, false);
@@ -276,17 +281,12 @@ public final class EscalatorManager {
                 if (!PlatformPlacementPolicy.accessible(level, player, cell)) throw new IllegalArgumentException("unavailable");
                 cells.add(cell);
             }
-            if (!shared) {
-                // 原版完成破坏后，onRemove 会安排整台扶梯的清理。
-                return EventResult.pass();
-            }
-            // 共用格仍由其他扶梯占用，不能让原版移除整格。
+            BlockState state = level.getBlockState(pos);
             remove(level, owner, entry, cells);
             level.levelEvent(null, 2001, pos, Block.getId(state));
         } catch (IllegalArgumentException error) {
             player.displayClientMessage(ComponentHelper.translatable("ui.fangsu.escalator.error." + error.getMessage()), true);
         }
-        return EventResult.interruptFalse();
     }
 
     private static void remove(ServerLevel level, UUID owner, EscalatorData.Entry entry, Set<BlockPos> cells) {
