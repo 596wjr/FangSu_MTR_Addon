@@ -14,6 +14,9 @@ import java.util.List;
 import java.util.function.BiConsumer;
 
 public final class DashboardRouteGroupScreen extends BasicConfigScreen {
+    @Override
+    protected boolean usesDefaultConfigFrame() { return false; }
+
     private final Screen parent;
     private final BiConsumer<String, Integer> save;
     private final List<RouteOverview.Diagram> overview;

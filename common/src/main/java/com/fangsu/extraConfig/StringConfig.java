@@ -33,9 +33,19 @@ public class StringConfig extends ConfigEntry<String> {
     @Override
     public ConfigWidget createWidget(int x, int y, int labelW, int fieldW) {
 
+        return createWidget(x, y, labelW, fieldW, false);
+    }
+
+    @Override
+    public ConfigWidget createFormWidget(int x, int y, int fieldWidth) {
+        return createWidget(x, y, 0, fieldWidth, true);
+    }
+
+    private ConfigWidget createWidget(int x, int y, int labelW, int fieldW, boolean form) {
         boolean multiline = spec.getBool("multiline", false);
         int lines = Math.max(1, spec.getInt("lines", 1));
         int height = multiline ? lines * 12 + 4 : 20;
+        if (multiline && form) height = net.minecraft.util.Mth.clamp(height, 44, 88);
 
         widget = new MultiLineTextWidget(
                 x + labelW,

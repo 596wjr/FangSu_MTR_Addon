@@ -14,6 +14,7 @@ import java.util.List;
 public class CompoundWidget extends AbstractWidget {
 
     private final List<AbstractWidget> children;
+    private AbstractWidget focusedChild;
 
     public CompoundWidget(AbstractWidget... widgets) {
         //#if MC_VERSION >= 11903
@@ -62,10 +63,59 @@ public class CompoundWidget extends AbstractWidget {
     //$$}
     //#endif
 
+    AbstractWidget controlAt(double x, double y) {
+        for (AbstractWidget child : children) {
+            if (child.visible && child.isMouseOver(x, y)) return child;
+        }
+        return null;
+    }
+
+    AbstractWidget focusedControl() {
+        if (focusedChild != null && focusedChild.visible) return focusedChild;
+        for (AbstractWidget child : children) {
+            if (child.visible && child.active) return child;
+        }
+        return null;
+    }
+
+    //#if MC_VERSION >= 11904
+    @Override
+    public void setFocused(boolean focused) {
+        super.setFocused(focused);
+        if (!focused) focusChild(null);
+        else if (focusedChild == null) focusChild(focusedControl());
+    }
+    //#endif
+
+    //#if MC_VERSION >= 11903
+    @Override
+    public void setY(int y) {
+        int delta = y - getY();
+        super.setY(y);
+        if (delta != 0) for (AbstractWidget child : children) child.setY(child.getY() + delta);
+    }
+    //#else
+    //$$ public void setY(int y) {
+    //$$     int delta = y - this.y;
+    //$$     this.y = y;
+    //$$     if (delta == 0) return;
+    //$$     for (AbstractWidget child : children) {
+    //$$         if (child instanceof SliderWidget slider) slider.setY(child.y + delta);
+    //$$         else child.y += delta;
+    //$$     }
+    //$$ }
+    //#endif
+
+    private void focusChild(AbstractWidget child) {
+        focusedChild = child;
+        for (AbstractWidget widget : children) ConfigWidget.updateChildFocus(widget, widget == child);
+    }
+
     @Override
     public boolean mouseClicked(double x, double y, int btn) {
         for (AbstractWidget w : children) {
-            if (w.mouseClicked(x, y, btn)) {
+            if (w.visible && w.mouseClicked(x, y, btn)) {
+                focusChild(w);
                 return true;
             }
         }
@@ -74,22 +124,22 @@ public class CompoundWidget extends AbstractWidget {
 
     @Override
     public boolean mouseDragged(double x, double y, int btn, double dx, double dy) {
-        for (AbstractWidget w : children) {
-            if (w.mouseDragged(x, y, btn, dx, dy)) {
-                return true;
-            }
-        }
-        return false;
+        return focusedChild != null && focusedChild.visible && focusedChild.mouseDragged(x, y, btn, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(double x, double y, int btn) {
+        return focusedChild != null && focusedChild.mouseReleased(x, y, btn);
     }
 
     @Override
     public boolean keyPressed(int key, int sc, int mod) {
-        for (AbstractWidget w : children) {
-            if (w.keyPressed(key, sc, mod)) {
-                return true;
-            }
-        }
-        return false;
+        return focusedChild != null && focusedChild.visible && focusedChild.keyPressed(key, sc, mod);
+    }
+
+    @Override
+    public boolean charTyped(char codePoint, int modifiers) {
+        return focusedChild != null && focusedChild.visible && focusedChild.charTyped(codePoint, modifiers);
     }
 
     //#if MC_VERSION >= 11903

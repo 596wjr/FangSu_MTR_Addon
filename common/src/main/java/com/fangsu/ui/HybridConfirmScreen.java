@@ -7,7 +7,7 @@ import net.minecraft.network.chat.Component;
 /**
  * 简单确认对话框：消息文本 + [确认] [取消] 两个按钮。
  * onConfirm（确认）/ onCancel（取消按钮）回调自行负责后续流程（继续导入导出或返回）；
- * 右上角 X（onClose）视为完全取消，直接返回 parent 屏。
+ * 按 Esc（onClose）视为完全取消，直接返回 parent 屏。
  */
 public class HybridConfirmScreen extends BasicConfigScreen {
 
@@ -25,15 +25,26 @@ public class HybridConfirmScreen extends BasicConfigScreen {
     }
 
     @Override
+    protected int preferredPanelWidth() { return 280; }
+
+    @Override
+    protected int preferredContentHeight() { return 68; }
+
+    @Override
+    protected boolean showsContentWell() { return false; }
+
+    @Override
+    protected boolean showsFooter() { return false; }
+
+    @Override
     protected void buildScrollableContent(ContentLayout layout) {
-        layout.y += 8;
-        addEntry(createTextLabel(layout.areaLeft, layout.y, message, TextLabel.Align.LEFT, 0xFFFFFF, false), layout.y);
-        layout.y += 26;
-        // [确认] [取消]（各 1/4 宽，右侧并排）
-        addEntry(addButton(layout.areaLeft + layout.contentWidth / 2 + 4, layout.y, layout.contentWidth / 4 - 4, 20,
-                ComponentHelper.translatable("ui.fangsu.block.confirm"), button -> onConfirm.run()), layout.y);
-        addEntry(addButton(layout.areaLeft + layout.contentWidth * 3 / 4 + 4, layout.y, layout.contentWidth / 4 - 4, 20,
-                ComponentHelper.translatable("ui.fangsu.block.cancel"), button -> onCancel.run()), layout.y);
+        int y = addWrappedText(layout.areaLeft, layout.y, layout.contentWidth, message, ConfigScreenFrame.BODY_COLOR) + 12;
+        int buttonWidth = Math.max(1, Math.min(120, (layout.contentWidth - 8) / 2));
+        int x = layout.centerX - buttonWidth - 4;
+        addEntry(addButton(x, y, buttonWidth, 20,
+                ComponentHelper.translatable("ui.fangsu.block.confirm"), button -> onConfirm.run()), y);
+        addEntry(addButton(x + buttonWidth + 8, y, buttonWidth, 20,
+                ComponentHelper.translatable("ui.fangsu.block.cancel"), button -> onCancel.run()), y);
     }
 
     @Override

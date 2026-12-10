@@ -49,6 +49,9 @@ import java.util.function.Consumer;
  * 与 {@link BasicConfigScreen.TextLabel}（同工程内的既有实现）用的是同一组阈值与同一套写法。
  */
 public abstract class NumericInputConfigScreen extends BasicConfigScreen {
+    @Override
+    protected boolean usesDefaultConfigFrame() { return false; }
+
 
     // ==================== 单行数值行的控件尺寸 ====================
     //
