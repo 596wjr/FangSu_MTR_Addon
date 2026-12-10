@@ -5,6 +5,9 @@ import java.util.*;
 
 /** 按实测弦长重采样至 0.25 米，并沿真实节点朝向将站台延伸至节点方块外缘。 */
 public record PlatformRailSample(List<CurvedPlatformPlanner.Point> points,double startX,double startZ,double endX,double endZ) {
+    private static final double SAMPLE_STEP = 0.25;
+    private static final double MIN_END_SEGMENT_LENGTH = 0.001;
+
     public PlatformRailSample { points=List.copyOf(points); }
     public static PlatformRailSample empty(){return new PlatformRailSample(List.of(),0,0,0,0);}
     public RailSnapshot snapshot(int floor){
@@ -31,9 +34,16 @@ public record PlatformRailSample(List<CurvedPlatformPlanner.Point> points,double
             before=after=0;
         }
         double length=measured+before+after;
-        List<RailSnapshot.Point> sampled=new ArrayList<>();int segment=1,intervals=Math.max(1,(int)Math.ceil((length-1e-7)*4));
+        int intervals = Math.max(1, (int) Math.ceil((length - 1e-7) / SAMPLE_STEP));
+        double lastInteriorMileage = (intervals - 1) * SAMPLE_STEP;
+        if (intervals > 1 && length - lastInteriorMileage < MIN_END_SEGMENT_LENGTH) {
+            // 末段过短会被几何内核误判为急弯。均分最后两段，保留端点和采样步长上限。
+            lastInteriorMileage = (lastInteriorMileage - SAMPLE_STEP + length) / 2;
+        }
+        List<RailSnapshot.Point> sampled=new ArrayList<>();int segment=1;
         for(int i=0;i<=intervals;i++){
-            double mileage=i==intervals?length:i*.25;
+            double mileage = i == intervals ? length : i * SAMPLE_STEP;
+            if (i == intervals - 1) mileage = lastInteriorMileage;
             double distance=i==intervals?measured+after:mileage-before;
             while(segment<raw.size()-1&&raw.get(segment).distance()<distance)segment++;
             var a=raw.get(segment-1);var b=raw.get(segment);double t=(distance-a.distance())/(b.distance()-a.distance());sampled.add(new RailSnapshot.Point(a.x()+(b.x()-a.x())*t,a.z()+(b.z()-a.z())*t,mileage));

@@ -38,7 +38,7 @@ public abstract class EditRouteServiceMixin extends ScreenMapper {
         fangsu$dashboard = parent;
     }
 
-    @Inject(method = "init", at = @At("RETURN"))
+    @Inject(method = "init()V", at = @At("RETURN"), remap = true)
     private void fangsu$addServiceActions(CallbackInfo ci) {
         if (fangsu$dashboard == null) {
             return;

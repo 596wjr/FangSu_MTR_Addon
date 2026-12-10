@@ -3,13 +3,17 @@ package com.fangsu.items;
 import com.fangsu.mappings.ComponentHelper;
 import com.fangsu.ticketSystem.FareInfo;
 import com.fangsu.ticketSystem.FareType;
+import com.fangsu.ticketSystem.v2.TicketCards;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.level.Level;
 
-public class ItemIcCard extends Item implements TicketItem {
+import java.util.List;
+
+public class ItemIcCard extends ItemPreviewableTicket implements TicketItem {
 
     private static final String BALANCE = "Balance";
     private static final String ENTERED = "Entered";
@@ -19,8 +23,11 @@ public class ItemIcCard extends Item implements TicketItem {
     private static final int ZONE_FARE = 1;
 
     public ItemIcCard() {
-        super(new Item.Properties().stacksTo(1));
+        super(new Properties().stacksTo(1));
     }
+
+    @Override
+    public Component getName(ItemStack stack) { return ItemNetworkTicket.productName(stack, super.getName(stack)); }
 
     @Override
     public boolean enter(Level world, Player player, ItemStack stack, FareInfo info) {
@@ -65,7 +72,18 @@ public class ItemIcCard extends Item implements TicketItem {
 
     @Override
     public ItemStack createTicket(int price) {
-        return null;
+        com.fangsu.ticketSystem.v2.TicketDefinitions.Product product=new com.fangsu.ticketSystem.v2.TicketDefinitions.Product();
+        product.id="fangsu:ic";product.name="市政交通一卡通";product.kind=com.fangsu.ticketSystem.v2.TicketDefinitions.Kind.IC;
+        product.style="fangsu:ticketing/beijing_ic.json";product.initialBalance=Math.max(0,price);
+        return com.fangsu.ticketSystem.v2.TicketCards.issue(product,0,new com.fangsu.ticketSystem.v2.TicketDefinitions.Catalogue());
+    }
+
+    @Override
+    public void appendHoverText(ItemStack stack, Level level, List<Component> tooltip, TooltipFlag flag) {
+        CompoundTag tag = stack.getTag();
+        if (tag != null && tag.contains(TicketCards.KEY)) {
+            ItemNetworkTicket.tooltip(stack, tooltip);
+        }
     }
 
     private int computeFare(int entryZone, FareInfo info) {

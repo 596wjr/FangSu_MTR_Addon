@@ -17,6 +17,9 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 public final class ClientHooks {
+    public static java.util.function.Consumer<String> REMOVE_TICKET_TEXTURE = id -> {};
+    public static java.util.function.Consumer<BlockPos> OPEN_TICKETING = pos -> {};
+    public static Consumer<net.minecraft.world.item.ItemStack> OPEN_TICKET_PREVIEW = stack -> {};
     public static java.util.function.BiConsumer<net.minecraft.world.InteractionHand, ItemStack> OPEN_SERVICE_RAIL_TOOL
             = (hand, stack) -> {};
 
