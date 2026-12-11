@@ -25,8 +25,6 @@ public class ProgramConfig extends ConfigEntry<String> {
     /** 编辑器积木白名单（钩子，由调用方传入）；null = 展示全部。 */
     private final Set<String> allowedTypes;
 
-    private boolean opened;
-
     public ProgramConfig(
             Component title,
             ConfigSpec spec,
@@ -93,9 +91,8 @@ public class ProgramConfig extends ConfigEntry<String> {
 
     /** 打开程序编辑器；保存时经 setter 写回。白名单用构造传入的钩子。 */
     private void openEditor() {
-        if (opened) return;
-        opened = true;
         Minecraft.getInstance().setScreen(new com.fangsu.ui.ModularEditingScreen(
+                ComponentHelper.translatable(spec.getString("editor_title", "modular.fangsu.title")),
                 () -> value,
                 v -> {
                     value = v;
