@@ -46,6 +46,7 @@ public final class EscalatorManager {
     private static final Map<ServerLevel, Set<UUID>> REMOVED = new WeakHashMap<>();
     private static final ConcurrentLinkedQueue<LoadedCell> LOADED = new ConcurrentLinkedQueue<>();
     private static volatile boolean changing;
+    private static long lastBreakHint = -40;
 
     private record LoadedCell(ServerLevel level, BlockPos pos, long until) { }
 
@@ -76,29 +77,21 @@ public final class EscalatorManager {
             if (hand != InteractionHand.MAIN_HAND || player.isSpectator()) return EventResult.pass();
             var level = player.getCommandSenderWorld();
             if (!level.getBlockState(pos).is(ModBlocks.BLOCK_ESCALATOR_PART.get())) return EventResult.pass();
-            if (!(level.getBlockEntity(pos) instanceof BlockEntityEscalatorPart part)
-                    || !BlockEscalatorPart.targetsFinish(player, part)) return EventResult.interruptFalse();
-            if (level.isClientSide) {
-                CompoundTag request = new CompoundTag();
-                request.putString("dimension", level.dimension().location().toString());
-                request.putLong("pos", pos.asLong());
-                EscalatorPackets.request("remove_fill", request);
-            } else if (player instanceof ServerPlayer actor) {
-                BlockEscalatorPart.removeFinish(actor, part);
+            if (player.isShiftKeyDown()) {
+                if (level.isClientSide) EscalatorPackets.requestPartAction("dismantle", level, pos);
+                else if (player instanceof ServerPlayer actor) dismantleAt(actor, pos);
+            } else if (level.getBlockEntity(pos) instanceof BlockEntityEscalatorPart part
+                    && BlockEscalatorPart.targetsFinish(player, part)) {
+                if (level.isClientSide) EscalatorPackets.requestPartAction("remove_fill", level, pos);
+                else if (player instanceof ServerPlayer actor) BlockEscalatorPart.removeFinish(actor, part);
+            } else if (level.isClientSide) {
+                long now = level.getGameTime();
+                if (now < lastBreakHint || now - lastBreakHint >= 40) {
+                    lastBreakHint = now;
+                    player.displayClientMessage(ComponentHelper.translatable("ui.fangsu.escalator.shift_break"), true);
+                }
             }
             return EventResult.interruptFalse();
-        });
-        InteractionEvent.RIGHT_CLICK_BLOCK.register((player, hand, pos, face) -> {
-            if (hand != InteractionHand.MAIN_HAND || !player.isShiftKeyDown() || player.isSpectator()) {
-                return EventResult.pass();
-            }
-            var level = player.getCommandSenderWorld();
-            if (!level.getBlockState(pos).is(ModBlocks.BLOCK_ESCALATOR_PART.get())) return EventResult.pass();
-            if (player instanceof ServerPlayer actor && level instanceof ServerLevel server
-                    && level.getBlockEntity(pos) instanceof BlockEntityEscalatorPart part && !part.members().isEmpty()) {
-                dismantle(server, pos, actor, part);
-            }
-            return EventResult.interruptTrue();
         });
         BlockEvent.BREAK.register((level, pos, state, player, xp) ->
                 state.is(ModBlocks.BLOCK_ESCALATOR_PART.get()) ? EventResult.interruptFalse() : EventResult.pass());
@@ -269,9 +262,12 @@ public final class EscalatorManager {
         EscalatorPackets.publish(level, committed);
     }
 
-    private static void dismantle(ServerLevel level, BlockPos pos, ServerPlayer player, BlockEntityEscalatorPart part) {
-        UUID owner = part.members().size() > 1
-                ? BlockEscalatorPart.targetOwner(player, part) : part.members().keySet().iterator().next();
+    /** 左键事件在客户端被取消时，由动作包交给服务器重新核对潜行、瞄准和权限。 */
+    static void dismantleAt(ServerPlayer player, BlockPos pos) {
+        ServerLevel level = (ServerLevel) player.getCommandSenderWorld();
+        if (!player.isShiftKeyDown() || player.isSpectator() || !close(player, pos, 8) || !level.hasChunkAt(pos)
+                || !(level.getBlockEntity(pos) instanceof BlockEntityEscalatorPart part) || part.members().isEmpty()) return;
+        UUID owner = BlockEscalatorPart.targetOwner(player, part);
         try {
             if (owner == null) throw new IllegalArgumentException("reach");
             var entry = target(player, pos, owner, false);

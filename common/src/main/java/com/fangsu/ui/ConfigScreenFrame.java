@@ -2,7 +2,9 @@ package com.fangsu.ui;
 
 import com.fangsu.mappings.ComponentHelper;
 import com.fangsu.utils.GraphicContext;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 
@@ -98,5 +100,45 @@ record ConfigScreenFrame(int left, int top, int right, int bottom, int headerHei
         g.fill(left, bottom - 1, right, bottom, color);
         g.fill(left, top + 1, left + 1, bottom - 1, color);
         g.fill(right - 1, top + 1, right, bottom - 1, color);
+    }
+
+    static final class PrimaryButton extends Button {
+        PrimaryButton(int x, int y, int width, Component label, OnPress onPress) {
+            //#if MC_VERSION >= 11903
+            super(x, y, width, 20, label, onPress, DEFAULT_NARRATION);
+            //#else
+            //$$ super(x, y, width, 20, label, onPress);
+            //#endif
+        }
+
+        //#if MC_VERSION >= 12000
+        @Override
+        public void renderWidget(net.minecraft.client.gui.GuiGraphics graphics, int mouseX, int mouseY, float delta) {
+            draw(GraphicContext.of(graphics));
+        }
+        //#elseif MC_VERSION >= 11904
+        //$$ @Override
+        //$$ public void renderWidget(com.mojang.blaze3d.vertex.PoseStack pose, int mouseX, int mouseY, float delta) {
+        //$$     draw(GraphicContext.of(pose));
+        //$$ }
+        //#else
+        //$$ @Override
+        //$$ public void renderButton(com.mojang.blaze3d.vertex.PoseStack pose, int mouseX, int mouseY, float delta) {
+        //$$     draw(GraphicContext.of(pose));
+        //$$ }
+        //#endif
+
+        private void draw(GraphicContext g) {
+            Font font = Minecraft.getInstance().font;
+            int x = BasicConfigScreen.widgetX(this);
+            int y = BasicConfigScreen.widgetY(this);
+            int right = x + getWidth();
+            int bottom = y + getHeight();
+            int background = active ? (isHoveredOrFocused() ? 0xFF7DB4FF : ACCENT) : BAND;
+            g.fill(x, y, right, bottom, background);
+            outline(g, x, y, right, bottom, active ? 0xFF7DB4FF : DIVIDER);
+            g.drawString(font, getMessage(), x + (getWidth() - font.width(getMessage())) / 2,
+                    y + (getHeight() - 8) / 2, active ? 0xFF131D2D : DISABLED_COLOR, false);
+        }
     }
 }

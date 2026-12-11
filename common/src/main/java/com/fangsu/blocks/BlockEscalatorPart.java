@@ -117,7 +117,12 @@ public final class BlockEscalatorPart extends Block implements EntityBlock {
 
     public static UUID targetOwner(Player player, BlockEntityEscalatorPart part) {
         BlockHitResult hit = partHit(player, part);
-        return hit == null ? null : part.hit(player.getEyePosition(), finishRayEnd(player, hit));
+        if (hit == null) return null;
+        Vec3 eye = player.getEyePosition();
+        Vec3 end = finishRayEnd(player, hit);
+        if (part.hitsFinish(eye, end)) return part.finish().owner();
+        if (part.members().size() == 1) return part.members().keySet().iterator().next();
+        return part.hit(eye, end);
     }
 
     private static BlockHitResult partHit(Player player, BlockEntityEscalatorPart part) {

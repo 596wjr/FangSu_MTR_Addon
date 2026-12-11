@@ -1,9 +1,14 @@
 package com.fangsu.escalator.client;
 
 import com.fangsu.escalator.EscalatorDefinition;
+import com.fangsu.extraConfig.ConfigEntry;
+import com.fangsu.extraConfig.ConfigGroup;
+import com.fangsu.extraConfig.ConfigSpec;
+import com.fangsu.extraConfig.ConfigWidget;
+import com.fangsu.extraConfig.RunnableConfig;
 import com.fangsu.mappings.ComponentHelper;
 import com.fangsu.ui.ConfigChoiceScreen;
-import com.fangsu.ui.ThemedConfigScreen;
+import com.fangsu.ui.ConfigScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -20,8 +25,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
-final class EscalatorScreen extends ThemedConfigScreen {
+final class EscalatorScreen extends ConfigScreen {
     private static final String KEY = "ui.fangsu.escalator.";
 
     private final long[] nodes;
@@ -41,6 +47,8 @@ final class EscalatorScreen extends ThemedConfigScreen {
     private boolean applying;
     private Button previewButton;
     private Button applyButton;
+    private final RunnableConfig styleField;
+    private final RunnableConfig motionField;
 
     EscalatorScreen(long[] nodes, EscalatorDefinition.Settings preset) {
         this(nodes, BlockPos.ZERO, null, preset);
@@ -51,7 +59,12 @@ final class EscalatorScreen extends ThemedConfigScreen {
     }
 
     private EscalatorScreen(long[] nodes, BlockPos target, EscalatorDefinition original, EscalatorDefinition.Settings preset) {
-        super(text(original == null ? "build_title" : "edit_title"));
+        this(nodes, target, original, preset, new ArrayList<>());
+    }
+
+    private EscalatorScreen(long[] nodes, BlockPos target, EscalatorDefinition original,
+                            EscalatorDefinition.Settings preset, List<ConfigEntry<?>> form) {
+        super(text(original == null ? "build_title" : "edit_title"), form);
         this.nodes = nodes == null ? null : nodes.clone();
         this.target = target;
         this.original = original;
@@ -70,6 +83,19 @@ final class EscalatorScreen extends ThemedConfigScreen {
             speed = Double.toString(settings.speed());
             motion = settings.motion();
         }
+        styleField = new RunnableConfig(text("style_title"), new ConfigSpec("runnable"), this::chooseStyle)
+                .setButtonText(ComponentHelper.literal(styleName(style)));
+        motionField = new RunnableConfig(text("motion_label"), new ConfigSpec("runnable"), this::cycleMotion)
+                .setButtonText(motionName());
+        form.add(new ConfigGroup(text("appearance_group"), List.of(
+                styleField,
+                input("first_landing", () -> first, value -> first = value),
+                input("last_landing", () -> last, value -> last = value)
+        )));
+        form.add(new ConfigGroup(text("motion_group"), List.of(
+                input("speed", () -> speed, value -> speed = value),
+                motionField
+        )));
     }
 
     boolean matchesBuild(long[] selected) { return Arrays.equals(nodes, selected); }
@@ -80,47 +106,47 @@ final class EscalatorScreen extends ThemedConfigScreen {
 
     @Override public boolean isPauseScreen() { return false; }
 
+    @Override protected int preferredPanelWidth() { return 360; }
+
+    @Override protected int preferredContentHeight() { return 178; }
+
     @Override protected void buildFixedWidgets() {
-        int x = getPanelLeft(), y = height - 40;
-        int width = getPanelRight() - x;
-        int column = (width - 8) / 3;
-        previewButton = addFixedWidget(themedButton(x, y, column, 18, text("preview"), button -> preview()));
-        applyButton = addFixedWidget(primary(themedButton(x + column + 4, y, column, 18,
-                text(original == null ? "place" : "apply"), button -> apply())));
-        closeButton = addFixedWidget(themedButton(x + 2 * (column + 4), y, column, 18,
-                ComponentHelper.translatable("gui.back"), button -> onClose()));
+        previewButton = addFooterButton(0, 3, text("preview"), button -> preview());
+        applyButton = addPrimaryFooterButton(1, 3, text(original == null ? "place" : "apply"), button -> apply());
+        closeButton = addFooterButton(2, 3, ComponentHelper.translatable("gui.back"), button -> onClose());
         buttons();
     }
 
     @Override protected void buildScrollableContent(ContentLayout layout) {
-        int x = layout.areaLeft, y = layout.y, width = layout.areaRight - x;
-        y = addWrappedText(x, y, width, status, 0xBBC7D6) + 7;
-        Button styleButton = addButton(x, y, width, 18, text("style", styleName(style)), button -> chooseStyle());
-        addEntry(styleButton, y);
-        y += 23;
-        y = input(x, y, width, "first_landing", first, value -> first = value);
-        y = input(x, y, width, "last_landing", last, value -> last = value);
-        y = input(x, y, width, "speed", speed, value -> speed = value);
-        addEntry(addButton(x, y, width, 18, text("motion", motionName()), button -> {
-            motion = motion.next();
-            if (token != null || request != null) invalidate();
-            requestRebuild();
-        }), y);
+        layout.y = addWrappedText(layout.areaLeft, layout.y, layout.contentWidth, status, 0xFF8E99AB) + 7;
+        super.buildScrollableContent(layout);
     }
 
-    private int input(int x, int y, int width, String field, String value, Consumer<String> edit) {
-        Component label = text(field);
-        y = addWrappedText(x, y, width, label, 0xBBC7D6) + 2;
-        EditBox box = new EditBox(font, x, y, width, 18, label);
-        box.setMaxLength(8);
-        box.setValue(value);
-        box.setResponder(next -> {
-            edit.accept(next);
-            invalidate();
-        });
-        addRenderableWidget(box);
-        addEntry(box, y);
-        return y + 23;
+    private ConfigEntry<String> input(String field, Supplier<String> read, Consumer<String> write) {
+        return new ConfigEntry<>(text(field), new ConfigSpec("string"), read, write) {
+            @Override
+            public ConfigWidget createWidget(int x, int y, int labelWidth, int fieldWidth) {
+                EditBox box = new EditBox(font, x + labelWidth, y, fieldWidth, 20, title);
+                value = getter.get();
+                box.setMaxLength(Math.max(16, value.length()));
+                box.setValue(value);
+                box.setResponder(next -> {
+                    value = next;
+                    setter.accept(next);
+                    boolean refreshStatus = !status.equals(text("preview_hint"));
+                    invalidate();
+                    if (refreshStatus) requestRebuild();
+                });
+                return new ConfigWidget(x, y, labelWidth + fieldWidth, 20, labelWidth, title, box);
+            }
+        };
+    }
+
+    private void cycleMotion() {
+        motion = motion.next();
+        motionField.setButtonText(motionName());
+        invalidate();
+        requestRebuild();
     }
 
     private void chooseStyle() {
@@ -129,12 +155,15 @@ final class EscalatorScreen extends ThemedConfigScreen {
         if (style != null) choices.putIfAbsent(style.id().toString(), style);
         List<ConfigChoiceScreen.Choice> rows = new ArrayList<>();
         choices.forEach((id, value) -> rows.add(new ConfigChoiceScreen.Choice(id, styleName(value))));
-        Minecraft.getInstance().setScreen(new ConfigChoiceScreen(this, KEY + "style_title", rows, id -> {
+        String selected = style == null ? null : style.id().toString();
+        Minecraft.getInstance().setScreen(new ConfigChoiceScreen(this, KEY + "style_title", rows, selected, id -> {
             var chosen = choices.get(id);
+            if (chosen.equals(style)) return;
             if (original == null && (style == null || Double.toString(style.speed()).equals(speed))) {
                 speed = Double.toString(chosen.speed());
             }
             style = chosen;
+            styleField.setButtonText(ComponentHelper.literal(styleName(chosen)));
             invalidate();
         }));
     }
@@ -293,8 +322,8 @@ final class EscalatorScreen extends ThemedConfigScreen {
         return player != null && player.isCreative();
     }
 
-    private String motionName() {
-        return text("motion." + motion.name().toLowerCase(Locale.ROOT)).getString();
+    private Component motionName() {
+        return text("motion." + motion.name().toLowerCase(Locale.ROOT));
     }
 
     private static Component text(String key, Object... args) {

@@ -10,10 +10,12 @@ import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.HashMap;
@@ -74,6 +76,13 @@ public final class EscalatorPackets {
         FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
         buffer.writeNbt(request);
         NetworkManager.sendToServer(REQUEST, buffer);
+    }
+
+    static void requestPartAction(String operation, Level level, BlockPos pos) {
+        CompoundTag request = new CompoundTag();
+        request.putString("dimension", level.dimension().location().toString());
+        request.putLong("pos", pos.asLong());
+        request(operation, request);
     }
 
     private static ServerLevel level(ServerPlayer player) {
@@ -149,6 +158,11 @@ public final class EscalatorPackets {
                     send(player, packet("applied"));
                 }
                 case "definition" -> definition(player, request);
+                case "dismantle" -> {
+                    if (request.contains("pos", Tag.TAG_LONG)) {
+                        EscalatorManager.dismantleAt(player, BlockPos.of(request.getLong("pos")));
+                    }
+                }
                 case "remove_fill" -> {
                     BlockPos pos = BlockPos.of(request.getLong("pos"));
                     if (EscalatorManager.close(player, pos, 8) && level.hasChunkAt(pos)

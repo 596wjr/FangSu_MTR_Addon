@@ -122,11 +122,21 @@ public abstract class BasicConfigScreen extends Screen {
     }
 
     protected Button addFooterButton(int column, int count, Component label, Button.OnPress onPress) {
+        return addFooterButton(column, count, label, onPress, false);
+    }
+
+    protected Button addPrimaryFooterButton(int column, int count, Component label, Button.OnPress onPress) {
+        return addFooterButton(column, count, label, onPress, true);
+    }
+
+    private Button addFooterButton(int column, int count, Component label, Button.OnPress onPress, boolean primary) {
         int buttonWidth = frame == null ? 100 : frame.buttonWidth(count);
         int x = (width - count * buttonWidth - (count - 1) * 8) / 2 + column * (buttonWidth + 8);
         int y = frame == null ? height - 40 : frame.buttonY();
-        return addFixedWidget(ComponentHelper.button(x, y, buttonWidth, 20,
-                ConfigScreenFrame.fit(font, label, buttonWidth - 8), onPress));
+        Component fitted = ConfigScreenFrame.fit(font, label, buttonWidth - 8);
+        return addFixedWidget(primary
+                ? new ConfigScreenFrame.PrimaryButton(x, y, buttonWidth, fitted, onPress)
+                : ComponentHelper.button(x, y, buttonWidth, 20, fitted, onPress));
     }
 
     protected void requestRebuild() {
