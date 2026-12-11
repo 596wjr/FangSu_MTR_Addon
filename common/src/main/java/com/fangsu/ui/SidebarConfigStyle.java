@@ -14,8 +14,9 @@ import java.util.Map;
 import java.util.Properties;
 
 /** 两种侧栏外观共用的客户端配色。调用方也可通过构造器提供调色板。 */
-public record SidebarConfigStyle(Finish finish, double depth, Map<Color, Integer> colors) {
+public record SidebarConfigStyle(Finish finish, double depth, Map<Color, Integer> colors, ExtraFinish extraFinish) {
     public enum Finish { FLAT, RAISED }
+    public enum ExtraFinish { NATIVE, FLAT, RAISED }
 
     public enum Color {
         PANEL(0xF5141922), BAR(0xFF1A202B), DIVIDER(0xFF2F3A4E), TEXT(0xFFE8ECF3),
@@ -38,6 +39,10 @@ public record SidebarConfigStyle(Finish finish, double depth, Map<Color, Integer
     }
 
     public static final SidebarConfigStyle DEFAULT = new SidebarConfigStyle(Finish.FLAT, 1, Map.of());
+
+    public SidebarConfigStyle(Finish finish, double depth, Map<Color, Integer> colors) {
+        this(finish, depth, colors, finish == Finish.RAISED ? ExtraFinish.RAISED : ExtraFinish.FLAT);
+    }
 
     public SidebarConfigStyle {
         depth = Double.isFinite(depth) ? Math.max(0, Math.min(1, depth)) : 1;
@@ -84,7 +89,14 @@ public record SidebarConfigStyle(Finish finish, double depth, Map<Color, Integer
                     // 单个无效颜色继续使用默认值。
                 }
             }
-            return new SidebarConfigStyle(finish, readDepth(settings), colors);
+            String extraStyle = settings.getProperty("extra_style", "").trim().toLowerCase(Locale.ROOT);
+            ExtraFinish extraFinish = switch (extraStyle) {
+                case "native" -> ExtraFinish.NATIVE;
+                case "flat" -> ExtraFinish.FLAT;
+                case "raised" -> ExtraFinish.RAISED;
+                default -> finish == Finish.RAISED ? ExtraFinish.RAISED : ExtraFinish.FLAT;
+            };
+            return new SidebarConfigStyle(finish, readDepth(settings), colors, extraFinish);
         } catch (IOException | IllegalArgumentException e) {
             Main.LOGGER.debug("[FangSu] Could not load sidebar style", e);
             return DEFAULT;
@@ -102,6 +114,8 @@ public record SidebarConfigStyle(Finish finish, double depth, Map<Color, Integer
     private static String example() {
         StringBuilder text = new StringBuilder("# FangSu sidebar appearance. Reopen the screen to reload.\n"
                 + "# style: flat or raised. Depth: 0 to 1, used by raised.\nstyle=flat\ndepth=1\n\n"
+                + "# Extra config controls follow style by default. Choose native, flat, or raised to override.\n"
+                + "#extra_style=native\n\n"
                 + "# Remove the leading # to override a color. Use RRGGBB or AARRGGBB.\n");
         for (Color color : Color.values()) {
             text.append('#').append(color.key()).append('=')

@@ -3,6 +3,8 @@ package com.fangsu.ui;
 import com.fangsu.extraConfig.ConfigEntry;
 import com.fangsu.extraConfig.ConfigGroup;
 import com.fangsu.extraConfig.ConfigWidget;
+import com.fangsu.extraConfig.MultiLineTextWidget;
+import com.fangsu.extraConfig.SliderWidget;
 import com.fangsu.mappings.ComponentHelper;
 import com.fangsu.utils.GraphicContext;
 import net.minecraft.Util;
@@ -30,6 +32,8 @@ public abstract class SidebarConfigScreen extends NumericInputConfigScreen {
     private static final int ROW_GAP = 4;
     private static final int LABEL_WIDTH = 44;
     private static final int LABEL_GAP = 4;
+    private static final int EXTRA_INPUT_PADDING = 4;
+    private static final ButtonStyle EXTRA_BUTTON_STYLE = new ButtonStyle(Role.ACTION, "", false);
     private static boolean lastSliderMode = true;
 
     private final Map<Button, ButtonStyle> buttons = new IdentityHashMap<>();
@@ -71,7 +75,9 @@ public abstract class SidebarConfigScreen extends NumericInputConfigScreen {
     @Override
     public void tick() {
         super.tick();
-        if (getFocused() instanceof EditBox box && box.visible) box.tick();
+        Object focused = getFocused();
+        if (focused instanceof ConfigWidget row) focused = row.focusedControl();
+        if (focused instanceof EditBox box && box.visible && box.isFocused()) box.tick();
     }
     //#endif
 
@@ -372,9 +378,28 @@ public abstract class SidebarConfigScreen extends NumericInputConfigScreen {
             }
             rowY = addRowLabel(entry.title, rowY);
             ConfigWidget widget = entry.createFormWidget(PADDING, rowY, contentWidth()).asFormRow(0);
+            if (appearance.extraFinish() != SidebarConfigStyle.ExtraFinish.NATIVE) {
+                widget.forEachControl(this::prepareExtraControl);
+            }
             addRenderableWidget(widget);
             addEntry(widget, rowY, entry.title.getString());
             rowY += widget.getHeight() + ROW_GAP;
+        }
+    }
+
+    private void prepareExtraControl(AbstractWidget control) {
+        if (control instanceof EditBox box) {
+            box.setBordered(false);
+            box.setTextColor(color(TEXT));
+            box.setTextColorUneditable(color(DISABLED));
+            box.setWidth(Math.max(1, box.getWidth() - 2 * EXTRA_INPUT_PADDING));
+            //#if MC_VERSION >= 11903
+            box.setX(box.getX() + EXTRA_INPUT_PADDING);
+            //#else
+            //$$ box.x += EXTRA_INPUT_PADDING;
+            //#endif
+        } else if (control instanceof MultiLineTextWidget box) {
+            box.useCustomBackground(color(TEXT));
         }
     }
 
@@ -470,6 +495,8 @@ public abstract class SidebarConfigScreen extends NumericInputConfigScreen {
             drawNumeric(g, widget, number, mouseX, mouseY, delta);
         } else if (widget instanceof Button button && buttons.containsKey(button)) {
             drawButton(g, button, mouseX, mouseY);
+        } else if (widget instanceof ConfigWidget row) {
+            drawExtraRow(g, row, mouseX, mouseY, delta);
         } else if (widget instanceof EditBox box) {
             int x = widgetX(box) - 5;
             paintControl(g, x, y - 5, x + box.getWidth() + 10, y - 5 + ROW_HEIGHT,
@@ -477,21 +504,72 @@ public abstract class SidebarConfigScreen extends NumericInputConfigScreen {
             box.render(g.asMinecraft(), mouseX, mouseY, delta);
         } else {
             super.renderScrollableEntry(g, widget, y, mouseX, mouseY, delta);
-            if (widget instanceof ConfigWidget && getFocused() == widget) {
-                int x = widgetX(widget);
-                ConfigScreenFrame.outline(g, x, y, x + widget.getWidth(), y + widget.getHeight(), color(ACCENT));
+        }
+    }
+
+    private void drawExtraRow(GraphicContext g, ConfigWidget row, int mouseX, int mouseY, float delta) {
+        if (appearance.extraFinish() == SidebarConfigStyle.ExtraFinish.NATIVE) {
+            row.render(g.asMinecraft(), mouseX, mouseY, delta);
+            return;
+        }
+        double depth = appearance.extraFinish() == SidebarConfigStyle.ExtraFinish.RAISED ? appearance.depth() : 0;
+        AbstractWidget focused = getFocused() == row ? row.focusedControl() : null;
+        row.forEachControl(control -> drawExtraControl(g, control, control == focused, mouseX, mouseY, delta, depth));
+    }
+
+    private void drawExtraControl(GraphicContext g, AbstractWidget control, boolean focused,
+                                  int mouseX, int mouseY, float delta, double depth) {
+        if (!control.visible) return;
+        if (control instanceof Button button) {
+            drawButton(g, button, EXTRA_BUTTON_STYLE, focused, mouseX, mouseY, depth);
+            return;
+        }
+        int x = widgetX(control);
+        int y = widgetY(control);
+        int right = x + control.getWidth();
+        int bottom = y + control.getHeight();
+        int edge = focused && control.active ? color(ACCENT) : color(DIVIDER);
+        boolean hover = control.active && inside(control, mouseX, mouseY);
+        int fill = hover ? color(HOVER) : color(FIELD);
+        if (control instanceof EditBox box) {
+            paintControl(g, x - EXTRA_INPUT_PADDING, y, right + EXTRA_INPUT_PADDING, bottom, fill, edge, false, depth);
+            var pose = g.pose();
+            pose.pushPose();
+            try {
+                pose.translate(0, (control.getHeight() - 8) / 2, 0);
+                box.render(g.asMinecraft(), mouseX, mouseY, delta);
+            } finally {
+                pose.popPose();
             }
+        } else if (control instanceof SliderWidget slider) {
+            paintControl(g, x, y, right, bottom, fill, edge, false, depth);
+            int start = x + 4, end = right - 4;
+            int thumb = start + Math.round((end - start) * slider.getProgress());
+            g.fill(start, bottom - 5, end, bottom - 4, color(DIVIDER));
+            g.fill(start, bottom - 6, thumb, bottom - 4, color(SELECTION));
+            g.fill(thumb - 1, bottom - 7, thumb + 2, bottom - 2, hover ? color(ACCENT) : color(THUMB));
+            Component label = ComponentHelper.literal(formatCompact(slider.getValue()));
+            center(g, label, x, y, right, bottom - 4, control.active ? color(TEXT) : color(DISABLED));
+        } else {
+            if (control instanceof MultiLineTextWidget) {
+                paintControl(g, x, y, right, bottom, fill, edge, false, depth);
+            }
+            control.render(g.asMinecraft(), mouseX, mouseY, delta);
         }
     }
 
     private void drawButton(GraphicContext g, Button button, int mouseX, int mouseY) {
+        drawButton(g, button, buttons.get(button), getFocused() == button, mouseX, mouseY,
+                appearance.hasDepth() ? appearance.depth() : 0);
+    }
+
+    private void drawButton(GraphicContext g, Button button, ButtonStyle style, boolean focus,
+                            int mouseX, int mouseY, double depth) {
         if (!button.visible) return;
-        ButtonStyle style = buttons.get(button);
         int x = widgetX(button);
         int y = widgetY(button);
         int right = x + button.getWidth();
         int bottom = y + button.getHeight();
-        boolean focus = getFocused() == button;
         boolean hover = button.active && inside(button, mouseX, mouseY);
         if (style.role() == Role.TAB) {
             boolean selected = currentSection().equals(style.key());
@@ -518,7 +596,7 @@ public abstract class SidebarConfigScreen extends NumericInputConfigScreen {
         if (style.role() == Role.DANGER && button.active) edge = tint(color(DIVIDER), color(DANGER), .65);
         boolean raised = button.active && (style.role() == Role.ACTION || style.role() == Role.NAVIGATION
                 || style.role() == Role.SAVE || style.role() == Role.DANGER || selected);
-        paintControl(g, x, y, right, bottom, fill, edge, raised);
+        paintControl(g, x, y, right, bottom, fill, edge, raised, depth);
         if (style.role() == Role.TOGGLE) {
             if ("locked".equals(style.key())) {
                 ConfigScreenFrame.outline(g, x - 7, y + 3, x - 3, y + 8, color(HINT));
@@ -531,7 +609,10 @@ public abstract class SidebarConfigScreen extends NumericInputConfigScreen {
             g.drawString(font, button.getMessage(), x + 5, y + 5, fg, false);
             g.drawString(font, "›", right - 9, y + 5, fg, false);
         } else {
-            center(g, button.getMessage(), x, y, right, bottom, fg);
+            Component message = style == EXTRA_BUTTON_STYLE
+                    ? ConfigScreenFrame.fit(font, button.getMessage(), Math.max(1, button.getWidth() - 8))
+                    : button.getMessage();
+            center(g, message, x, y, right, bottom, fg);
         }
     }
 
@@ -592,8 +673,12 @@ public abstract class SidebarConfigScreen extends NumericInputConfigScreen {
     }
 
     private void paintControl(GraphicContext g, int x, int y, int right, int bottom, int fill, int edge, boolean raised) {
-        if (appearance.hasDepth() && right - x > 2 && bottom - y > 3) {
-            double depth = appearance.depth();
+        paintControl(g, x, y, right, bottom, fill, edge, raised, appearance.hasDepth() ? appearance.depth() : 0);
+    }
+
+    private void paintControl(GraphicContext g, int x, int y, int right, int bottom, int fill, int edge, boolean raised,
+                              double depth) {
+        if (depth > 0 && right - x > 2 && bottom - y > 3) {
             gradient(g, x + 1, y + 1, right - 1, bottom - 1,
                     tint(fill, 0xFFFFFFFF, raised ? .11 * depth : 0),
                     tint(fill, 0xFF000000, (raised ? .14 : .03) * depth));

@@ -10,6 +10,7 @@ import net.minecraft.network.chat.Component;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Consumer;
 
 public class CompoundWidget extends AbstractWidget {
 
@@ -62,6 +63,10 @@ public class CompoundWidget extends AbstractWidget {
     //$$    }
     //$$}
     //#endif
+
+    void forEachControl(Consumer<AbstractWidget> visitor) {
+        ConfigWidget.visitControls(children, visitor);
+    }
 
     AbstractWidget controlAt(double x, double y) {
         for (AbstractWidget child : children) {

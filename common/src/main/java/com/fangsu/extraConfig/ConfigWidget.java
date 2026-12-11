@@ -8,6 +8,7 @@ import net.minecraft.network.chat.Component;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 public class ConfigWidget extends AbstractWidget {
 
@@ -50,6 +51,23 @@ public class ConfigWidget extends AbstractWidget {
         //$$ y -= labelHeight;
         //#endif
         return this;
+    }
+
+    /** 遍历现有字段，供配置页自定义绘制。容器继续负责输入事件与焦点转发。 */
+    public void forEachControl(Consumer<AbstractWidget> visitor) {
+        visitControls(children, visitor);
+    }
+
+    static void visitControls(List<AbstractWidget> children, Consumer<AbstractWidget> visitor) {
+        for (AbstractWidget child : children) {
+            if (child instanceof ConfigWidget row) {
+                if (row.visible) row.forEachControl(visitor);
+            } else if (child instanceof CompoundWidget compound) {
+                if (compound.visible) compound.forEachControl(visitor);
+            } else {
+                visitor.accept(child);
+            }
+        }
     }
 
     public AbstractWidget focusedControl() {
