@@ -1,6 +1,7 @@
 package com.fangsu.ui;
 
 import com.fangsu.extraConfig.ConfigEntry;
+import com.fangsu.extraConfig.ConfigGroup;
 import com.fangsu.extraConfig.ConfigWidget;
 import com.fangsu.mappings.ComponentHelper;
 import com.fangsu.utils.GraphicContext;
@@ -18,10 +19,14 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
+import java.util.function.IntFunction;
 
 public class ConfigScreen extends BasicConfigScreen {
     private final List<ConfigEntry<?>> configs;
     private final Screen parent;
+    private IntFunction<? extends List<? extends ConfigEntry<?>>> pageLoader;
+    private final Map<Integer, List<? extends ConfigEntry<?>>> loadedPages = new TreeMap<>();
     private final Map<ConfigWidget, FormRow> rows = new IdentityHashMap<>();
     private ConfigWidget lastRow;
     private Component hoveredDetail;
@@ -37,9 +42,24 @@ public class ConfigScreen extends BasicConfigScreen {
         this(title, configs, null);
     }
 
+    public ConfigScreen(Component title, Screen parent, List<Component> tabs,
+                        IntFunction<? extends List<? extends ConfigEntry<?>>> pageLoader) {
+        this(title, List.of(), parent);
+        setConfigPages(tabs, pageLoader);
+    }
+
+    /** 回调接收从零开始的标签索引。每页首次打开时构建，之后复用条目以保留草稿。 */
+    protected final void setConfigPages(List<Component> tabs,
+                                        IntFunction<? extends List<? extends ConfigEntry<?>>> pageLoader) {
+        if (tabs.isEmpty()) throw new IllegalArgumentException("Config pages require at least one tab");
+        setConfigTabs(tabs);
+        loadedPages.clear();
+        this.pageLoader = Objects.requireNonNull(pageLoader);
+    }
+
     @Override
     protected int preferredContentHeight() {
-        return configs == null || configs.isEmpty() ? 0 : -1;
+        return pageLoader == null && (configs == null || configs.isEmpty()) ? 0 : -1;
     }
 
     @Override
@@ -57,24 +77,40 @@ public class ConfigScreen extends BasicConfigScreen {
         rows.clear();
         lastRow = null;
         hoveredDetail = null;
-        if (configs == null || configs.isEmpty()) return;
+        List<? extends ConfigEntry<?>> page = pageLoader == null ? configs : loadedPages.computeIfAbsent(
+                selectedConfigTab(), index -> List.copyOf(pageLoader.apply(index)));
+        if (page == null || page.isEmpty()) return;
 
         boolean stacked = layout.contentWidth < 240;
         int fieldWidth = stacked ? layout.contentWidth : Mth.clamp(Math.round(layout.contentWidth * 0.6f), 100, 240);
         if (fieldWidth < 1) return;
         int labelWidth = stacked ? layout.contentWidth : layout.contentWidth - fieldWidth - 8;
-        int fieldX = layout.areaRight - fieldWidth;
-        int y = layout.y;
-
-        for (ConfigEntry<?> entry : configs) {
+        for (ConfigEntry<?> entry : page) {
             entry.setChangeListener(changed -> {
                 if (changed.isSaveOnChange()) {
                     changed.save(null);
                     requestRebuild();
                 }
             });
-            if (!entry.isVisible()) continue;
+        }
+        addConfigRows(layout, page, stacked, labelWidth, fieldWidth);
+    }
 
+    private void addConfigRows(ContentLayout layout, List<? extends ConfigEntry<?>> page,
+                               boolean stacked, int labelWidth, int fieldWidth) {
+        int fieldX = layout.areaRight - fieldWidth;
+        for (ConfigEntry<?> entry : page) {
+            if (!entry.isVisible()) continue;
+            if (entry instanceof ConfigGroup group) {
+                if (!group.title.getString().isEmpty()) {
+                    layout.y = addWrappedText(layout.areaLeft, layout.y, layout.contentWidth,
+                            group.title, ConfigScreenFrame.ACCENT) + 3;
+                }
+                addConfigRows(layout, group.children(), stacked, labelWidth, fieldWidth);
+                continue;
+            }
+
+            int y = layout.y;
             List<FormattedCharSequence> label = font.split(entry.title, labelWidth);
             boolean truncated = label.size() > 2;
             if (truncated) {
@@ -86,7 +122,7 @@ public class ConfigScreen extends BasicConfigScreen {
             addRenderableWidget(widget);
             addEntry(widget, y, entry);
             lastRow = widget;
-            y += widget.getHeight() + 4;
+            layout.y += widget.getHeight() + 4;
         }
     }
 
@@ -102,7 +138,10 @@ public class ConfigScreen extends BasicConfigScreen {
 
     @Override
     protected void renderScrollableEntry(GraphicContext g, AbstractWidget widget, int y, int mouseX, int mouseY, float delta) {
-        ConfigWidget form = (ConfigWidget) widget;
+        if (!(widget instanceof ConfigWidget form)) {
+            super.renderScrollableEntry(g, widget, y, mouseX, mouseY, delta);
+            return;
+        }
         FormRow row = rows.get(form);
         AbstractWidget control = form.focusedControl();
         boolean focused = getFocused() == form && control != null && control.active;
@@ -170,8 +209,15 @@ public class ConfigScreen extends BasicConfigScreen {
     }
 
     private void saveAll() {
-        if (configs == null) return;
-        for (ConfigEntry<?> entry : configs) entry.save(null);
+        if (pageLoader == null) {
+            if (configs != null) saveEntries(configs);
+        } else {
+            for (List<? extends ConfigEntry<?>> page : loadedPages.values()) saveEntries(page);
+        }
+    }
+
+    private void saveEntries(List<? extends ConfigEntry<?>> page) {
+        for (ConfigEntry<?> entry : page) entry.save(null);
     }
 
     private record FormRow(Component title, List<FormattedCharSequence> label, boolean truncated, int labelHeight,

@@ -20,15 +20,16 @@ record ConfigScreenFrame(int left, int top, int right, int bottom, int headerHei
     private static final int BORDER = 0xFF05070B;
     private static final int BAND = 0xF01E2430;
     private static final int DIVIDER = 0xFF3A4458;
+    private static final int TAB_BAND_HEIGHT = 27;
 
     static ConfigScreenFrame create(int width, int height, int preferredWidth, int contentHeight,
-                                    boolean well, boolean footer) {
+                                    boolean well, boolean footer, boolean tabs) {
         int margin = Mth.clamp(Math.round(width * 0.04f), 6, 40);
         int panelWidth = Math.max(1, Math.min(preferredWidth, width - 2 * margin));
         int verticalMargin = Mth.clamp(Math.round(height * 0.05f), 4, 20);
         int maxHeight = Math.max(1, height - 2 * verticalMargin);
         boolean compact = maxHeight < 170;
-        int headerHeight = compact ? 22 : 28;
+        int headerHeight = (compact ? 22 : 28) + (tabs ? TAB_BAND_HEIGHT : 0);
         int footerHeight = footer ? (compact ? 30 : 36) : 0;
         int gap = compact ? 3 : 6;
         int padding = compact ? 4 : 8;
@@ -48,6 +49,7 @@ record ConfigScreenFrame(int left, int top, int right, int bottom, int headerHei
     int contentLeft() { return left + 18; }
     int contentRight() { return right - (well ? 20 : 18); }
     int scrollbarX() { return wellRight() - 9; }
+    int tabY() { return top + headerHeight - 24; }
     int buttonY() { return footerTop() + (compact ? 5 : 8); }
 
     int buttonWidth(int count) {

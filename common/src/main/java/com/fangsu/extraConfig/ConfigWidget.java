@@ -16,7 +16,13 @@ public class ConfigWidget extends AbstractWidget {
     private boolean showLabel = true;
     private AbstractWidget focusedChild;
     private int labelColor=0x202020;
-    public ConfigWidget setLabelColor(int color){labelColor=color;return this;}
+    public ConfigWidget setLabelColor(int color) {
+        labelColor = color;
+        for (AbstractWidget child : children) {
+            if (child instanceof ConfigWidget row) row.setLabelColor(color);
+        }
+        return this;
+    }
 
     public ConfigWidget(
             int x,
@@ -48,13 +54,17 @@ public class ConfigWidget extends AbstractWidget {
 
     public AbstractWidget focusedControl() {
         AbstractWidget child = focusedChild != null && focusedChild.visible ? focusedChild : firstControl();
+        if (child instanceof ConfigWidget row) return row.focusedControl();
         return child instanceof CompoundWidget compound ? compound.focusedControl() : child;
     }
 
     public AbstractWidget controlAt(double x, double y) {
         for (AbstractWidget child : children) {
             if (!child.visible) continue;
-            if (child instanceof CompoundWidget compound) {
+            if (child instanceof ConfigWidget row) {
+                AbstractWidget control = row.controlAt(x, y);
+                if (control != null) return control;
+            } else if (child instanceof CompoundWidget compound) {
                 AbstractWidget control = compound.controlAt(x, y);
                 if (control != null) return control;
             } else if (child.isMouseOver(x, y)) {
@@ -228,7 +238,8 @@ public class ConfigWidget extends AbstractWidget {
     //$$    this.x = x;
     //$$    if (delta != 0) {
     //$$        for (AbstractWidget w : children) {
-    //$$            w.x += delta;
+    //$$            if (w instanceof ConfigWidget row) row.setX(w.x + delta);
+    //$$            else w.x += delta;
     //$$        }
     //$$    }
     //$$}
@@ -238,7 +249,8 @@ public class ConfigWidget extends AbstractWidget {
     //$$    this.y = y;
     //$$    if (delta != 0) {
     //$$        for (AbstractWidget w : children) {
-    //$$             if (w instanceof CompoundWidget compound) compound.setY(w.y + delta);
+    //$$             if (w instanceof ConfigWidget row) row.setY(w.y + delta);
+    //$$             else if (w instanceof CompoundWidget compound) compound.setY(w.y + delta);
     //$$             else if (w instanceof SliderWidget slider) slider.setY(w.y + delta);
     //$$             else w.y += delta;
     //$$        }
@@ -280,7 +292,8 @@ public class ConfigWidget extends AbstractWidget {
         //#if MC_VERSION >= 11904
         widget.setFocused(focused);
         //#else
-        //$$ if (widget instanceof net.minecraft.client.gui.components.EditBox input) input.setFocus(focused);
+        //$$ if (widget instanceof ConfigWidget row && !focused) row.syncFocus(null);
+        //$$ else if (widget instanceof net.minecraft.client.gui.components.EditBox input) input.setFocus(focused);
         //#endif
     }
 }

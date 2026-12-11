@@ -28,6 +28,10 @@ public abstract class BasicConfigScreen extends Screen {
     protected int scrollOffset = 0;
     private boolean pendingRebuild = false;
     private ConfigScreenFrame frame;
+    private List<Component> configTabs = List.of();
+    private int selectedConfigTab;
+    private final List<Button> tabButtons = new ArrayList<>();
+    private Button activeTabButton;
 
     protected Button closeButton;
     protected final List<AbstractWidget> fixedWidgets = new ArrayList<>();
@@ -47,8 +51,11 @@ public abstract class BasicConfigScreen extends Screen {
         super.init();
         entries.clear();
         fixedWidgets.clear();
+        tabButtons.clear();
+        activeTabButton = null;
         frame = usesDefaultConfigFrame() ? ConfigScreenFrame.create(width, height, preferredPanelWidth(),
-                preferredContentHeight(), showsContentWell(), showsFooter()) : null;
+                preferredContentHeight(), showsContentWell(), showsFooter(), configTabs.size() > 1) : null;
+        buildTabBar();
         buildFixedWidgets();
         buildScrollableContent(new ContentLayout(this));
         if (frame != null) scrollOffset = Mth.clamp(scrollOffset, -getMaxScroll(), 0);
@@ -67,6 +74,52 @@ public abstract class BasicConfigScreen extends Screen {
     protected boolean showsFooter() { return true; }
     protected int preferredPanelWidth() { return 400; }
     protected int preferredContentHeight() { return -1; }
+
+    /** 为采用通用面板的页面提供固定在顶部的标签栏。 */
+    protected final void setConfigTabs(List<Component> labels) {
+        configTabs = List.copyOf(labels);
+        selectedConfigTab = Mth.clamp(selectedConfigTab, 0, Math.max(0, labels.size() - 1));
+    }
+
+    protected final int selectedConfigTab() {
+        return selectedConfigTab;
+    }
+
+    private void buildTabBar() {
+        if (frame == null || configTabs.size() <= 1) return;
+        int left = frame.wellLeft();
+        int width = frame.wellRight() - left;
+        if (width <= 0) return;
+        int count = configTabs.size();
+        if (count > width / 40) {
+            Component current = configTabs.get(selectedConfigTab).copy().append("  ▾");
+            activeTabButton = addTabButton(left, width, current, (selectedConfigTab + 1) % count);
+            return;
+        }
+        int gap = 4;
+        int available = width - (count - 1) * gap;
+        for (int i = 0; i < count; i++) {
+            int start = available * i / count;
+            int end = available * (i + 1) / count;
+            Button tab = addTabButton(left + start + i * gap, end - start, configTabs.get(i), i);
+            if (i == selectedConfigTab) activeTabButton = tab;
+        }
+    }
+
+    private Button addTabButton(int x, int width, Component label, int index) {
+        Button tab = addFixedWidget(ComponentHelper.button(x, frame.tabY(), width, 20,
+                ConfigScreenFrame.fit(font, label, Math.max(1, width - 8)), button -> selectConfigTab(index)));
+        tabButtons.add(tab);
+        return tab;
+    }
+
+    private void selectConfigTab(int index) {
+        if (index == selectedConfigTab) return;
+        selectedConfigTab = index;
+        scrollOffset = 0;
+        draggingScrollbar = false;
+        requestRebuild();
+    }
 
     protected Button addFooterButton(int column, int count, Component label, Button.OnPress onPress) {
         int buttonWidth = frame == null ? 100 : frame.buttonWidth(count);
@@ -234,6 +287,11 @@ public abstract class BasicConfigScreen extends Screen {
             widget.render(g.asMinecraft(), mouseX, mouseY, partialTick);
             if (frame != null && widget == getFocused()) drawFocus(g, widget);
         }
+        if (activeTabButton != null && activeTabButton.getWidth() > 6) {
+            int x = widgetX(activeTabButton);
+            int y = widgetY(activeTabButton) + activeTabButton.getHeight();
+            g.fill(x + 3, y - 3, x + activeTabButton.getWidth() - 3, y - 1, ConfigScreenFrame.ACCENT);
+        }
 
         if (getContentRight() > getContentLeft() && getContentBottom() > getContentTop()) {
             g.enableScissor(getContentLeft(), getContentTop(), getContentRight(), getContentBottom());
@@ -301,6 +359,7 @@ public abstract class BasicConfigScreen extends Screen {
     }
 
     private void rebuildConfigWidgets() {
+        int focusedTab = tabButtons.indexOf(getFocused());
         Object focusKey = null;
         for (ScrollEntry entry : entries) {
             if (entry.widget == getFocused()) {
@@ -309,8 +368,10 @@ public abstract class BasicConfigScreen extends Screen {
             }
         }
         pendingRebuild = false;
+        if (focusedTab >= 0) setFocused(null);
         clearWidgets();
         init();
+        if (focusedTab >= 0 && focusedTab < tabButtons.size()) setFocused(tabButtons.get(focusedTab));
         if (focusKey == null) return;
         for (ScrollEntry entry : entries) {
             if (entry.focusKey == focusKey) {

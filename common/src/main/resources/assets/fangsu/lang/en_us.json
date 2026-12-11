@@ -555,6 +555,8 @@
   "ui.fangsu.rotating_rail.invalid_markers": "Requires 2 red + 1 blue nodes (bend/translate), or 4 red nodes (rotate)",
   "ui.fangsu.rotating_rail.invalid_rotation": "Rotation requires two straight tracks of equal length sharing the same center",
   "ui.fangsu.config.title": "FangSu Settings",
+  "ui.fangsu.config.tab_general": "General",
+  "ui.fangsu.config.tab_announcements": "Announcements",
   "ui.fangsu.config.apply": "Save and apply",
   "ui.fangsu.config.collision": "Collision and outline",
   "ui.fangsu.config.quality": "Detailed rotated shapes",
