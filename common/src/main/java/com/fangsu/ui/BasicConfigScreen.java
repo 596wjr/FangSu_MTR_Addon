@@ -121,22 +121,22 @@ public abstract class BasicConfigScreen extends Screen {
         requestRebuild();
     }
 
+    protected enum FooterStyle { VANILLA, PANEL, PRIMARY }
+
     protected Button addFooterButton(int column, int count, Component label, Button.OnPress onPress) {
-        return addFooterButton(column, count, label, onPress, false);
+        return addFooterButton(column, count, label, onPress, FooterStyle.VANILLA);
     }
 
-    protected Button addPrimaryFooterButton(int column, int count, Component label, Button.OnPress onPress) {
-        return addFooterButton(column, count, label, onPress, true);
-    }
-
-    private Button addFooterButton(int column, int count, Component label, Button.OnPress onPress, boolean primary) {
+    protected Button addFooterButton(int column, int count, Component label, Button.OnPress onPress, FooterStyle style) {
         int buttonWidth = frame == null ? 100 : frame.buttonWidth(count);
         int x = (width - count * buttonWidth - (count - 1) * 8) / 2 + column * (buttonWidth + 8);
         int y = frame == null ? height - 40 : frame.buttonY();
         Component fitted = ConfigScreenFrame.fit(font, label, buttonWidth - 8);
-        return addFixedWidget(primary
-                ? new ConfigScreenFrame.PrimaryButton(x, y, buttonWidth, fitted, onPress)
-                : ComponentHelper.button(x, y, buttonWidth, 20, fitted, onPress));
+        return addFixedWidget(switch (style) {
+            case VANILLA -> ComponentHelper.button(x, y, buttonWidth, 20, fitted, onPress);
+            case PANEL, PRIMARY -> new ConfigScreenFrame.FooterButton(x, y, buttonWidth, fitted, onPress,
+                    style == FooterStyle.PRIMARY);
+        });
     }
 
     protected void requestRebuild() {

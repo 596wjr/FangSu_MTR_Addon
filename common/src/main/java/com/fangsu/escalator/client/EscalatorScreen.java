@@ -111,9 +111,9 @@ final class EscalatorScreen extends ConfigScreen {
     @Override protected int preferredContentHeight() { return 178; }
 
     @Override protected void buildFixedWidgets() {
-        previewButton = addFooterButton(0, 3, text("preview"), button -> preview());
-        applyButton = addPrimaryFooterButton(1, 3, text(original == null ? "place" : "apply"), button -> apply());
-        closeButton = addFooterButton(2, 3, ComponentHelper.translatable("gui.back"), button -> onClose());
+        previewButton = addFooterButton(0, 3, text("preview"), button -> preview(), FooterStyle.PANEL);
+        applyButton = addFooterButton(1, 3, text(original == null ? "place" : "apply"), button -> apply(), FooterStyle.PRIMARY);
+        closeButton = addFooterButton(2, 3, ComponentHelper.translatable("gui.back"), button -> onClose(), FooterStyle.PANEL);
         buttons();
     }
 

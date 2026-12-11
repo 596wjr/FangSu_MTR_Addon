@@ -102,13 +102,16 @@ record ConfigScreenFrame(int left, int top, int right, int bottom, int headerHei
         g.fill(right - 1, top + 1, right, bottom - 1, color);
     }
 
-    static final class PrimaryButton extends Button {
-        PrimaryButton(int x, int y, int width, Component label, OnPress onPress) {
+    static final class FooterButton extends Button {
+        private final boolean primary;
+
+        FooterButton(int x, int y, int width, Component label, OnPress onPress, boolean primary) {
             //#if MC_VERSION >= 11903
             super(x, y, width, 20, label, onPress, DEFAULT_NARRATION);
             //#else
             //$$ super(x, y, width, 20, label, onPress);
             //#endif
+            this.primary = primary;
         }
 
         //#if MC_VERSION >= 12000
@@ -134,11 +137,20 @@ record ConfigScreenFrame(int left, int top, int right, int bottom, int headerHei
             int y = BasicConfigScreen.widgetY(this);
             int right = x + getWidth();
             int bottom = y + getHeight();
-            int background = active ? (isHoveredOrFocused() ? 0xFF7DB4FF : ACCENT) : BAND;
+            boolean highlighted = isHoveredOrFocused();
+            int background = BAND;
+            int border = DIVIDER;
+            if (active && primary) {
+                background = highlighted ? 0xFF2B3950 : 0xFF222C3C;
+                border = highlighted ? 0xFF7B9EC9 : 0xFF5876A1;
+            } else if (active) {
+                background = highlighted ? 0xFF292F3A : 0xFF232830;
+                border = highlighted ? 0xFF67788E : 0xFF454E60;
+            }
             g.fill(x, y, right, bottom, background);
-            outline(g, x, y, right, bottom, active ? 0xFF7DB4FF : DIVIDER);
+            outline(g, x, y, right, bottom, border);
             g.drawString(font, getMessage(), x + (getWidth() - font.width(getMessage())) / 2,
-                    y + (getHeight() - 8) / 2, active ? 0xFF131D2D : DISABLED_COLOR, false);
+                    y + (getHeight() - 8) / 2, active ? BODY_COLOR : DISABLED_COLOR, false);
         }
     }
 }
