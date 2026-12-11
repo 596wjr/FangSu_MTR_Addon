@@ -6,7 +6,6 @@ import com.fangsu.mappings.ComponentHelper;
 import com.fangsu.mtr.RailAngleExtra;
 import com.fangsu.network.RailTiltPackets;
 import com.fangsu.util.NodeConnector;
-import com.fangsu.utils.GraphicContext;
 import mtr.data.Rail;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
@@ -69,19 +68,7 @@ import java.util.List;
  * 预检只看<b>水平</b>姿态（平移 + 方向），俯仰 / 翻滚 / 半轨距<b>不</b>参与，
  * 所以它们再极端也不会触发红字或阻断重建。
  */
-public class MultiDirectionNodeConfigScreen extends NumericInputConfigScreen {
-
-    private static final int GAP = 4;
-
-    /**
-     * 面板宽度放大系数。两列布局比原单列宽，但不用 2 倍：1.5 倍即可容纳两列控件，
-     * 同时避免面板占掉太多屏幕、把世界遮住。
-     */
-    private static final float PANEL_WIDTH_FACTOR = 1.5f;
-    /** 两列之间的间隙（像素）。 */
-    private static final int COLUMN_GAP = 6;
-    /** 列宽下限：再窄滑块/按钮就点不准了。 */
-    private static final int MIN_COLUMN_WIDTH = 60;
+public class MultiDirectionNodeConfigScreen extends SidebarConfigScreen {
 
     // ==================== 两套区间：滑块区间 vs 硬边界 ====================
     //
@@ -206,7 +193,7 @@ public class MultiDirectionNodeConfigScreen extends NumericInputConfigScreen {
     private boolean poseInvalid;
 
     public MultiDirectionNodeConfigScreen(BlockEntityMultiDirectionNode node) {
-        super(ComponentHelper.translatable("ui.fangsu.multi_direction_node.title"));
+        super(sidebar("node_title"));
         this.node = node;
         this.offsetX = node.getOffsetX();
         this.offsetY = node.getOffsetY();
@@ -383,153 +370,75 @@ public class MultiDirectionNodeConfigScreen extends NumericInputConfigScreen {
         Main.debug("[MultiDirectionNode] rail re-resolved at {} -> {}", node.getBlockPos(), railOtherPos);
     }
 
-    // ==================== 固定控件（不随滚动） ====================
+    private int renderedWarnings;
+    private boolean renderedConnected;
 
     @Override
-    protected void buildFixedWidgets() {
-        final int left = getLeftColumnX();
-        // 顶部切换与底部保存都横跨两列（宽度 = 两列宽 + 列间距）
-        final int width = getColumnsWidth();
-
-        // 整块面板的总开关：两列的所有数值行一起切到另一种输入方式（互斥，机制与标签都在基类里）
-        addInputModeToggle(left, 34, width, 20);
-
-        closeButton = addFixedWidget(ComponentHelper.button(left, this.height - 30, width, 20,
-                ComponentHelper.translatable("ui.fangsu.block.close_and_save"), btn -> {
-                    save();
-                    onClose();
-                }));
-    }
-
-    // ==================== 可滚动内容 ====================
-
-    @Override
-    protected void buildScrollableContent(ContentLayout layout) {
-        // 重建会销毁全部数值行的控件引用（含可能正在编辑的那一个）：把编辑态收掉、再丢掉上一批行的引用。
-        // 这两件事都在基类的 resetNumericRows() 里（见 NumericInputConfigScreen）。
-        resetNumericRows();
-        // 客户端数据里的轨道可能已被服务端替换成新实例（例如刚从逐轨道超高界面返回），
-        // 先同步一次快照，避免逐轨道超高界面拿到过期姿态
+    protected void buildSidebar() {
         syncRailSnapshot();
-        // 构造期没解析到轨道时，在每次重建时再试一次：客户端 MTR 数据可能只是来得晚。
-        // 注意这里只处理「从来没有轨道」的情形；已经有轨道时不重做视线拾取（见 syncRailSnapshot）。
-        if (railOtherPos == null) {
-            reResolveRail();
-        }
-        // 重建界面时同步刷新几何预检结果（输入模式切换、开关翻转、打开界面都会走到这里）
         refreshPoseValidity();
+        renderedWarnings = warnings();
+        section("pose", sidebar("pose"), sidebar("pose"));
+        if (poseInvalid) notice(nodeText("invalidGeometry"));
 
-        final int leftX = getLeftColumnX();
-        final int rightX = getRightColumnX();
-        final int columnWidth = getColumnWidth();
-        final int fullWidth = getColumnsWidth();
-        final int yTop = layout.y;
+        number(sidebar("offset_x"), TRANSLATE_SLIDER_MIN, TRANSLATE_SLIDER_MAX, TRANSLATE_STEP,
+                blockUnit(), "±2 " + blockUnit(), false, value -> setOffset(0, value),
+                () -> (float) offsetX, this::applyOffsets);
+        number(sidebar("offset_y"), TRANSLATE_SLIDER_MIN, TRANSLATE_SLIDER_MAX, TRANSLATE_STEP,
+                blockUnit(), "±2 " + blockUnit(), false, value -> setOffset(1, value),
+                () -> (float) offsetY, this::applyOffsets);
+        number(sidebar("offset_z"), TRANSLATE_SLIDER_MIN, TRANSLATE_SLIDER_MAX, TRANSLATE_STEP,
+                blockUnit(), "±2 " + blockUnit(), false, value -> setOffset(2, value),
+                () -> (float) offsetZ, this::applyOffsets);
+        number(sidebar("direction"), DIRECTION_SLIDER_MIN, DIRECTION_SLIDER_MAX, DIRECTION_STEP, "°",
+                "360°", true, this::setDirection, () -> (float) direction, this::applyDirection);
+        number(sidebar("pitch"), PITCH_SLIDER_MIN, PITCH_SLIDER_MAX, PITCH_STEP, "°", "±60°",
+                false, this::setPitch, () -> (float) pitchDeg, this::applyAngles);
+        number(sidebar("roll"), ROLL_SLIDER_MIN, ROLL_SLIDER_MAX, ROLL_STEP, "°", "±45°",
+                false, this::setRoll, () -> (float) rollDeg, this::applyAngles);
+        hint(sidebar("roll_hint"));
+        renderedConnected = node.isConnected();
+        rotationBonded |= renderedConnected;
+        toggle(sidebar("binding"), rotationBonded, renderedConnected,
+                nodeText(renderedConnected ? "connected" : "not_connected"), this::toggleRotationBind);
 
-        // ---- 两列标题：左列「节点平移」/ 右列「节点旋转」 ----
-        addEntry(createTextLabel(leftX + columnWidth / 2, yTop, ComponentHelper.translatable("ui.fangsu.multi_direction_node.translate"), TextLabel.Align.CENTER, 0xFFFFFF, false), yTop);
-        addEntry(createTextLabel(rightX + columnWidth / 2, yTop, ComponentHelper.translatable("ui.fangsu.multi_direction_node.rotate"), TextLabel.Align.CENTER, 0xFFFFFF, false), yTop);
-
-        int yLeft = yTop + 12;
-        int yRight = yTop + 12;
-
-        // ---- 左列：节点平移（X / Y / Z） ----
-        yLeft = addAxisRow(leftX, yLeft, columnWidth, ComponentHelper.translatable("ui.fangsu.multi_direction_node.offset_x"),
-                (float) offsetX, TRANSLATE_SLIDER_MIN, TRANSLATE_SLIDER_MAX, TRANSLATE_STEP,
-                v -> setOffset(0, v), () -> (float) offsetX, this::applyOffsets);
-        yLeft = addAxisRow(leftX, yLeft, columnWidth, ComponentHelper.translatable("ui.fangsu.multi_direction_node.offset_y"),
-                (float) offsetY, TRANSLATE_SLIDER_MIN, TRANSLATE_SLIDER_MAX, TRANSLATE_STEP,
-                v -> setOffset(1, v), () -> (float) offsetY, this::applyOffsets);
-        yLeft = addAxisRow(leftX, yLeft, columnWidth, ComponentHelper.translatable("ui.fangsu.multi_direction_node.offset_z"),
-                (float) offsetZ, TRANSLATE_SLIDER_MIN, TRANSLATE_SLIDER_MAX, TRANSLATE_STEP,
-                v -> setOffset(2, v), () -> (float) offsetZ, this::applyOffsets);
-
-        // ---- 右列：节点旋转（俯仰 + 方向 + 翻滚）+ 旋转绑定开关 ----
-        // 标签按概念命名（俯仰角 / 翻滚角）而不是轴字母：这两个量是铁路语义（纵坡 / 外轨超高），
-        // 不是「绕方块 X 轴转」，用轴字母会误导用户与后续维护者。
-        // 翻滚角一行在本面板保留：它是相连轨道的<b>默认值</b>，并经 NodeConnector.readRailPose
-        // 写进轨道的 roll1Degrees/roll2Degrees（所以走 this::applyAngles 重建轨道）；
-        // 已按轨道授权过逐轨道超高的轨道，几何端优先用授权三点剖面。
-        yRight = addAxisRow(rightX, yRight, columnWidth, ComponentHelper.translatable("ui.fangsu.multi_direction_node.pitch"),
-                (float) pitchDeg, PITCH_SLIDER_MIN, PITCH_SLIDER_MAX, PITCH_STEP,
-                v -> setPitch(v), () -> (float) pitchDeg, this::applyAngles);
-        yRight = addAxisRow(rightX, yRight, columnWidth, ComponentHelper.translatable("ui.fangsu.multi_direction_node.rotY"),
-                (float) direction, DIRECTION_SLIDER_MIN, DIRECTION_SLIDER_MAX, DIRECTION_STEP,
-                v -> setDirection(v), () -> (float) direction, this::applyDirection);
-        yRight = addAxisRow(rightX, yRight, columnWidth, ComponentHelper.translatable("ui.fangsu.multi_direction_node.roll"),
-                (float) rollDeg, ROLL_SLIDER_MIN, ROLL_SLIDER_MAX, ROLL_STEP,
-                v -> setRoll(v), () -> (float) rollDeg, this::applyAngles);
-        yRight = addRotationBindRow(rightX, yRight, columnWidth);
-
-        // ---- 轨道编辑：两列下方，占满两列宽度 ----
-        int y = Math.max(yLeft, yRight) + 4;
-        addEntry(createTextLabel(leftX + fullWidth / 2, y, ComponentHelper.translatable("ui.fangsu.multi_direction_node.railSection"), TextLabel.Align.CENTER, 0xFFFFFF, false), y);
-        y += 12;
-
-        final boolean hasRail = rail != null && railOtherPos != null;
-        if (!hasRail) {
-            // 「没有轨道」时唯一的提示行：四个按钮会一起灰显，这一行说明为什么
-            addEntry(createTextLabel(leftX, y, ComponentHelper.translatable("ui.fangsu.multi_direction_node.noRail"), TextLabel.Align.LEFT, 0xFFAA55, false), y);
-            y += 12;
-        }
-
-        // ---- 轨道编辑区：四个按钮，全部只读同一份解析结果（rail + railOtherPos） ----
-        //
-        // 【为什么是这四个】MTR4 的那四个是「逐轨道超高 / 轨道形状 / 轨道样式 / 反转样式」。
-        // MTR3 的 mtr.data.Rail <b>没有</b> Rail.Shape、没有样式列表、没有分端限速
-        // （见 NodeRefreshRailPayload 的类注释与旧 NodeAngleScreen 的记录），
-        // 形状 / 样式 / 反转这三件事在 MTR3 上没有可写入的数据模型，
-        // 照抄只会得到三个永远点不动的按钮。因此换成 MTR3 上确实存在、且都属于「这条轨道」的三个操作，
-        // 加上逐轨道超高编辑，凑满四个：
-        //   1) 逐轨道超高编辑…  —— 打开 RailTiltConfigScreen（C2S 通道）
-        //   2) 清除逐轨道超高    —— 直接下发清除（回到节点派生滚转）
-        //   3) 重建本节点轨道几何 —— NODE_REFRESH_RAIL：按服务端权威姿态原地重建相连轨道
-        //   4) 重新读取轨道      —— 重新做一次轨道解析（客户端数据后到 / 服务端换了实例时用）
-        // <b>四个按钮的可点条件完全同源</b>：都只看 hasRail，因此要么一起可点、要么一起灰显。
-        final boolean enabled = hasRail;
-
-        final Button buttonRailTilt = addButton(leftX, y, fullWidth, 20,
-                ComponentHelper.translatable("ui.fangsu.multi_direction_node.editRailTilt"), b -> openRailTiltEditor());
-        buttonRailTilt.active = enabled;
-        addEntry(buttonRailTilt, y);
-        y += 24;
-
-        final Button buttonClearTilt = addButton(leftX, y, fullWidth, 20,
-                ComponentHelper.translatable("ui.fangsu.rail_tilt.clear"), b -> clearRailTilt());
-        buttonClearTilt.active = enabled;
-        addEntry(buttonClearTilt, y);
-        y += 24;
-
-        final Button buttonRebuild = addButton(leftX, y, fullWidth, 20,
-                ComponentHelper.translatable("ui.fangsu.multi_direction_node.rebuildRail"), b -> rebuildRails());
-        buttonRebuild.active = enabled;
-        addEntry(buttonRebuild, y);
-        y += 24;
-
-        final Button buttonReload = addButton(leftX, y, fullWidth, 20,
-                ComponentHelper.translatable("ui.fangsu.multi_direction_node.reloadRail"), b -> {
-                    reResolveRail();
-                    requestRebuild();
-                });
-        buttonReload.active = enabled;
-        addEntry(buttonReload, y);
-        y += 24;
-
-        // 说明「节点翻滚角 = 默认值」这层关系。刻意拆成两行短句：内容区按面板宽度裁剪
-        // （getContentRight），极窄面板下整行宽度只够十来个汉字，长句会被静默截断。
-        addEntry(createTextLabel(leftX, y, ComponentHelper.translatable("ui.fangsu.multi_direction_node.rollDefaultHint"),
-                TextLabel.Align.LEFT, 0x888888, false), y);
-        y += 10;
-        addEntry(createTextLabel(leftX, y, ComponentHelper.translatable("ui.fangsu.multi_direction_node.rollAuthoredHint"),
-                TextLabel.Align.LEFT, 0x888888, false), y);
-        y += 12;
-
-        // 外轨超高开关与半轨距两行<b>不</b>在本面板恢复：半轨距在「逐轨道超高」界面里按轨道编辑。
-        // 节点级的开关 / 半轨距仍在 BE 里保留并原样同步，供「没有逐轨道超高的轨道」回退使用；
-        // 这里刻意不写 BE 的这几个字段：本面板打开时读到的就是当前值，写回是恒等变换，
-        // 真正落盘由 applyAngles() / save() 负责。
+        section("rail", sidebar("rail"), sidebar("rail"));
+        boolean available = rail != null && railOtherPos != null;
+        hint(sidebar(available ? "rail_available" : "no_rail"));
+        navigation(nodeText("editRailTilt"), available, this::openRailTiltEditor);
+        action(ComponentHelper.translatable("ui.fangsu.rail_tilt.clear"), available, true, this::clearRailTilt);
+        action(nodeText("rebuildRail"), available, false, this::rebuildRails);
+        action(nodeText("reloadRail"), available, false, () -> {
+            reResolveRail();
+            requestRebuild();
+        });
     }
 
-    // ==================== 轨道编辑区的四个动作 ====================
+    @Override
+    public void tick() {
+        super.tick();
+        if (!isDragging() && (renderedWarnings != warnings() || renderedConnected != node.isConnected())) {
+            requestRebuild();
+        }
+    }
+
+    private int warnings() {
+        return (poseInvalid ? 1 : 0);
+    }
+
+    @Override
+    protected void saveSidebarAndExit() {
+        save();
+        onClose();
+    }
+
+    private static Component sidebar(String key) {
+        return ComponentHelper.translatable("ui.fangsu.sidebar." + key);
+    }
+
+    private static Component nodeText(String key) {
+        return ComponentHelper.translatable("ui.fangsu.multi_direction_node." + key);
+    }
 
     /**
      * 打开「逐轨道超高」编辑界面，编辑的是<b>本面板那条轨道</b>（{@link #rail}）——
@@ -584,27 +493,6 @@ public class MultiDirectionNodeConfigScreen extends NumericInputConfigScreen {
     }
 
     // ==================== 旋转绑定开关 ====================
-
-    /**
-     * 旋转绑定开关（右列）：显示「旋转绑定：是 / 否」。
-     * <ul>
-     *   <li>是 → 编辑方向会调用 {@code setDirectionAndBind}，方向被绑定（模型固定、相连轨道按该方向重建）；</li>
-     *   <li>否 → 只调用 {@code setDirectionUnbound} 写下方向值，{@code directionBonded} 保持 false（模型继续旋转）；</li>
-     *   <li>节点<b>已连接</b>时强制为「是」并锁定：服务端重建相连轨道依赖节点绑定方向，此时解绑没有意义。</li>
-     * </ul>
-     */
-    private int addRotationBindRow(int areaLeft, int y, int rowWidth) {
-        final Component label = ComponentHelper.translatable(
-                "ui.fangsu.multi_direction_node.rotationBind",
-                ComponentHelper.translatable(rotationBonded
-                        ? "ui.fangsu.multi_direction_node.yes"
-                        : "ui.fangsu.multi_direction_node.no"));
-        final Button button = addButton(areaLeft, y, rowWidth, 20, label, b -> toggleRotationBind());
-        // 已连接 → 锁定为「是」且不可点击（工具提示由标签本身表达）
-        button.active = node == null || !node.isConnected();
-        addEntry(button, y);
-        return y + 24;
-    }
 
     // ==================== 节点写入（平移 / 方向 / 角度） ====================
 
@@ -709,6 +597,7 @@ public class MultiDirectionNodeConfigScreen extends NumericInputConfigScreen {
         if (node == null) {
             return;
         }
+        rotationBonded |= node.isConnected();
         if (rotationBonded) {
             node.setDirectionAndBind(direction);
             node.sendUpdateC2S();
@@ -836,123 +725,5 @@ public class MultiDirectionNodeConfigScreen extends NumericInputConfigScreen {
         }
         poseInvalid = true;
         Main.debug("[MultiDirectionNode] edited pose is invalid for every connected endpoint at {}", self);
-    }
-
-    // ==================== 面板布局（双列 + 1.5 倍宽） ====================
-
-    @Override
-    protected int getPanelLeft() {
-        return GAP;
-    }
-
-    /**
-     * 面板右边界。<b>总宽度 = 原单列宽度的 1.5 倍</b>。
-     * <p>
-     * “原单列宽度”取的是本模组既有配置界面的实际尺寸，即
-     * {@code ObjBlockConfigScreen#getPanelRight()} 的 {@code width / 5 - GAP}（左边界同为 {@code GAP}），
-     * 因此原宽 = {@code width / 5 - 2 * GAP}。乘 {@value #PANEL_WIDTH_FACTOR} 后从
-     * {@link #getPanelLeft()} 起算 —— 用 1.5 倍而不是 2 倍，是为了两列各占约 0.72 倍原宽
-     * （控件“稍微小一点”），同时不把屏幕挡得太满。
-     * <p>
-     * 极窄窗口（如 GUI 缩放下只有 320 像素宽）时 1.5 倍仍不足两列使用，此时保底
-     * {@code 2 * MIN_COLUMN_WIDTH + COLUMN_GAP}，否则右列会被内容裁剪区切掉。
-     */
-    @Override
-    protected int getPanelRight() {
-        final int originalWidth = this.width / 5 - GAP * 2;
-        final int scaled = Math.round(originalWidth * PANEL_WIDTH_FACTOR);
-        final int minPanelWidth = MIN_COLUMN_WIDTH * 2 + COLUMN_GAP;
-        return getPanelLeft() + Math.max(scaled, minPanelWidth);
-    }
-
-    @Override
-    protected int getPanelTop() {
-        return 30;
-    }
-
-    @Override
-    protected int getPanelBottom() {
-        return this.height - 30;
-    }
-
-    @Override
-    protected int getContentTop() {
-        return 58;
-    }
-
-    @Override
-    protected int getContentBottom() {
-        return this.height - 42;
-    }
-
-    @Override
-    protected int getContentLeft() {
-        return getLeftColumnX();
-    }
-
-    @Override
-    protected int getContentRight() {
-        return getPanelRight();
-    }
-
-    /** 面板总宽度（两列 + 列间距）。 */
-    private int getPanelWidth() {
-        return getPanelRight() - getPanelLeft();
-    }
-
-    /** 单列宽度：总宽减去列间距后对半分，控件都比原单列布局窄一些以适应两列。 */
-    private int getColumnWidth() {
-        return Math.max(1, (getPanelWidth() - COLUMN_GAP) / 2);
-    }
-
-    /** 左列（平移）起点。 */
-    private int getLeftColumnX() {
-        return getPanelLeft();
-    }
-
-    /** 右列（旋转）起点。 */
-    private int getRightColumnX() {
-        return getLeftColumnX() + getColumnWidth() + COLUMN_GAP;
-    }
-
-    /** 两列合起来的宽度：顶部切换、保存按钮与轨道编辑区都用它铺满。 */
-    private int getColumnsWidth() {
-        return getColumnWidth() * 2 + COLUMN_GAP;
-    }
-
-    @Override
-    protected void renderPanelBackground(GraphicContext g) {
-        // 背景延伸到面板右边界再留一个 GAP，与原单列实现（fill 到 width/4）保持同样的视觉边距
-        g.fill(0, 0, getPanelRight() + GAP, this.height, 0xFF000000);
-    }
-
-    @Override
-    public boolean isPauseScreen() {
-        return false;
-    }
-
-    // ==================== 渲染 ====================
-
-    //#if MC_VERSION >= 12000
-    @Override
-    public void render(net.minecraft.client.gui.GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        GraphicContext g = GraphicContext.of(graphics);
-        //#else
-        //$$ @Override
-        //$$ public void render(com.mojang.blaze3d.vertex.PoseStack poseStack, int mouseX, int mouseY, float partialTick) {
-        //$$     GraphicContext g = GraphicContext.of(poseStack);
-        //#endif
-        // 标题画在面板顶部（BasicConfigScreen 不画标题，ObjBlockConfigScreen 也是自己画）
-        final int titleX = (getPanelLeft() + getPanelRight()) / 2 - this.font.width(this.title.getString()) / 2;
-        g.drawString(this.font, this.title, titleX, 2, 0xFFFFFF, false);
-
-        super.render(g.asMinecraft(), mouseX, mouseY, partialTick);
-
-        // 警告画在滚动裁剪区之外（否则会被 getContentRight() 截断），堆叠在保存按钮上方
-        if (poseInvalid) {
-            final Component warning = ComponentHelper.translatable("ui.fangsu.multi_direction_node.invalidGeometry");
-            final int warningX = (getPanelLeft() + getPanelRight()) / 2 - this.font.width(warning.getString()) / 2;
-            g.drawString(this.font, warning, warningX, this.height - 42, 0xFF5555, false);
-        }
     }
 }

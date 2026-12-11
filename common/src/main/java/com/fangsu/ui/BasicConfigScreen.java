@@ -74,6 +74,7 @@ public abstract class BasicConfigScreen extends Screen {
     protected boolean showsFooter() { return true; }
     protected int preferredPanelWidth() { return 400; }
     protected int preferredContentHeight() { return -1; }
+    protected boolean keepsWorldVisible() { return false; }
 
     /** 为采用通用面板的页面提供固定在顶部的标签栏。 */
     protected final void setConfigTabs(List<Component> labels) {
@@ -282,20 +283,19 @@ public abstract class BasicConfigScreen extends Screen {
         //$$     GraphicContext g = GraphicContext.of(poseStack);
         //#endif
         if (pendingRebuild) rebuildConfigWidgets();
-        if (frame == null || Minecraft.getInstance().level == null) {
+        if (Minecraft.getInstance().level == null || (frame == null && !keepsWorldVisible())) {
             //#if MC_VERSION >= 12000
             renderBackground(graphics);
             //#else
             //$$ renderBackground(poseStack);
             //#endif
         }
-        if (frame != null) g.fill(0, 0, width, height, 0x66000000);
+        if (frame != null && !keepsWorldVisible()) g.fill(0, 0, width, height, 0x66000000);
         renderPanelBackground(g);
 
         for (ScrollEntry entry : entries) entry.applyScroll(scrollOffset);
         for (AbstractWidget widget : fixedWidgets) {
-            widget.render(g.asMinecraft(), mouseX, mouseY, partialTick);
-            if (frame != null && widget == getFocused()) drawFocus(g, widget);
+            renderFixedWidget(g, widget, mouseX, mouseY, partialTick);
         }
         if (activeTabButton != null && activeTabButton.getWidth() > 6) {
             int x = widgetX(activeTabButton);
@@ -319,6 +319,11 @@ public abstract class BasicConfigScreen extends Screen {
         }
         renderScrollbar(g, mouseX, mouseY);
         renderContentTooltip(g, mouseX, mouseY);
+    }
+
+    protected void renderFixedWidget(GraphicContext g, AbstractWidget widget, int mouseX, int mouseY, float delta) {
+        widget.render(g.asMinecraft(), mouseX, mouseY, delta);
+        if (frame != null && widget == getFocused()) drawFocus(g, widget);
     }
 
     protected void renderScrollableEntry(GraphicContext g, AbstractWidget widget, int y, int mouseX, int mouseY, float delta) {
@@ -395,11 +400,11 @@ public abstract class BasicConfigScreen extends Screen {
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         boolean handled = super.keyPressed(keyCode, scanCode, modifiers);
-        if (frame != null && handled && keyCode == GLFW.GLFW_KEY_TAB) revealFocus();
+        if ((frame != null || keepsWorldVisible()) && handled && keyCode == GLFW.GLFW_KEY_TAB) revealFocus();
         return handled;
     }
 
-    private void revealFocus() {
+    protected final void revealFocus() {
         for (ScrollEntry entry : entries) {
             if (entry.widget != getFocused()) continue;
             int visibleTop = getContentTop();
@@ -412,11 +417,13 @@ public abstract class BasicConfigScreen extends Screen {
     }
 
     private int getContentHeight() {
-        int padding = frame == null ? 0 : frame.verticalPadding() - 1;
+        int padding = scrollContentPadding();
         return Math.max(0, getActualContentBottom() + padding - getContentTop());
     }
 
-    private int getMaxScroll() {
+    protected int scrollContentPadding() { return frame == null ? 0 : frame.verticalPadding() - 1; }
+
+    protected final int getMaxScroll() {
         return Math.max(0, getContentHeight() - (getContentBottom() - getContentTop()));
     }
 
@@ -439,15 +446,15 @@ public abstract class BasicConfigScreen extends Screen {
 
     private Scrollbar scrollbar() {
         int maxScroll = getMaxScroll();
-        int x = frame == null ? getContentRight() + 2 : frame.scrollbarX();
-        int w = frame == null ? 4 : 8;
-        int top = getContentTop() + (frame == null ? 0 : 1);
-        int bottom = getContentBottom() - (frame == null ? 0 : 1);
+        int x = scrollbarX();
+        int w = scrollbarWidth();
+        int top = getContentTop() + scrollbarInset();
+        int bottom = getContentBottom() - scrollbarInset();
         int visibleHeight = getContentBottom() - getContentTop();
         int trackHeight = bottom - top;
         if (maxScroll <= 0 || trackHeight <= 1) return null;
         int thumbHeight = Mth.clamp(Math.round(trackHeight * (float) visibleHeight / getContentHeight()),
-                Math.min(frame == null ? 10 : 20, trackHeight - 1), trackHeight - 1);
+                Math.min(scrollbarMinimumThumb(), trackHeight - 1), trackHeight - 1);
         int travel = trackHeight - thumbHeight;
         int thumbY = top + Math.round(travel * (float) -scrollOffset / maxScroll);
         return new Scrollbar(x, w, top, bottom, thumbY, thumbHeight, travel, maxScroll);
@@ -456,6 +463,15 @@ public abstract class BasicConfigScreen extends Screen {
     private void renderScrollbar(GraphicContext g, int mouseX, int mouseY) {
         Scrollbar bar = scrollbar();
         if (bar == null) return;
+        renderScrollbar(g, bar, mouseX, mouseY);
+    }
+
+    protected int scrollbarX() { return frame == null ? getContentRight() + 2 : frame.scrollbarX(); }
+    protected int scrollbarWidth() { return frame == null ? 4 : 8; }
+    protected int scrollbarInset() { return frame == null ? 0 : 1; }
+    protected int scrollbarMinimumThumb() { return frame == null ? 10 : 20; }
+
+    protected void renderScrollbar(GraphicContext g, Scrollbar bar, int mouseX, int mouseY) {
         int x = bar.x(), right = x + bar.width(), y = bar.thumbY(), end = y + bar.thumbHeight();
         if (frame == null) {
             g.fill(x, bar.top(), right, bar.bottom(), 0x30FFFFFF);
@@ -469,7 +485,7 @@ public abstract class BasicConfigScreen extends Screen {
         }
     }
 
-    private record Scrollbar(int x, int width, int top, int bottom, int thumbY, int thumbHeight, int travel, int maxScroll) {
+    protected record Scrollbar(int x, int width, int top, int bottom, int thumbY, int thumbHeight, int travel, int maxScroll) {
         boolean contains(double mx, double my) {
             return mx >= x && mx < x + width && my >= top && my < bottom;
         }
