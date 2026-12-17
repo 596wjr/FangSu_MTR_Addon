@@ -212,7 +212,7 @@ public final class EscalatorRenderer {
                     section.cluster.draw(dynamic, matrix, light);
                     if (stopped || section.end != null) continue;
                     Prepared moving = motionMeshes.get(section);
-                    if (moving != null && section.bounds.distanceToSqr(cameraPos) > MOTION_DISTANCE * MOTION_DISTANCE) moving = null;
+                    if (moving != null && distanceToSqr(section.bounds, cameraPos) > MOTION_DISTANCE * MOTION_DISTANCE) moving = null;
                     if (moving != null) {
                         if (section.motion == null) section.motion = new MeshCache();
                         if (section.uploadedMotionTick != readyMotionTick) {
@@ -265,7 +265,7 @@ public final class EscalatorRenderer {
                 if (layout == null) continue;
                 List<Segment> sections = new ArrayList<>();
                 for (Segment section : layout.sections()) {
-                    double distance = section.bounds.distanceToSqr(camera);
+                    double distance = distanceToSqr(section.bounds, camera);
                     if (!visible(instance.chunks(), section.bounds, distance, frustum)) continue;
                     sections.add(section);
                     section.lastVisible = tick;
@@ -303,7 +303,7 @@ public final class EscalatorRenderer {
             if (scene.instance().definition().settings().motion().sign == 0) continue;
             for (Segment section : scene.visible()) {
                 if (section.end != null) continue;
-                double distance = section.bounds.distanceToSqr(camera);
+                double distance = distanceToSqr(section.bounds, camera);
                 if (distance <= MOTION_DISTANCE * MOTION_DISTANCE) candidates.add(new MotionCandidate(scene, section, distance));
             }
         }
@@ -465,6 +465,18 @@ public final class EscalatorRenderer {
         }
         Vec3 end = path.sample(to).center();
         return box.minmax(new AABB(end, end)).inflate(radius, 4, radius);
+    }
+
+    static double distanceToSqr(AABB box, Vec3 point) {
+        //#if MC_VERSION >= 11904
+        return box.distanceToSqr(point);
+        //#else
+        //$$ // 旧版按到包围盒最近点的距离剔除，视点在盒内时距离为零。
+        //$$ double dx = Math.max(0, Math.max(box.minX - point.x, point.x - box.maxX));
+        //$$ double dy = Math.max(0, Math.max(box.minY - point.y, point.y - box.maxY));
+        //$$ double dz = Math.max(0, Math.max(box.minZ - point.z, point.z - box.maxZ));
+        //$$ return dx * dx + dy * dy + dz * dz;
+        //#endif
     }
 
     private static boolean visible(Map<Long, Integer> chunks, AABB box, double distance, Frustum frustum) {

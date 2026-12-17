@@ -180,7 +180,7 @@ public final class BlockEntityEscalatorPart extends BlockEntity {
         }
         Finish loadedFinish = null;
         if (tag.hasUUID("finishOwner") && tag.contains("finishMaterial", Tag.TAG_COMPOUND)) {
-            //#if MC_VERSION >= 12000
+            //#if MC_VERSION >= 11903
             BlockState material = NbtUtils.readBlockState(net.minecraft.core.registries.BuiltInRegistries.BLOCK.asLookup(),
                     tag.getCompound("finishMaterial"));
             //#else

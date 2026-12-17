@@ -37,7 +37,13 @@ public final class BlockEscalatorPart extends Block implements EntityBlock {
                 //#if MC_VERSION < 12000
                 //$$ net.minecraft.world.level.material.Material.METAL
                 //#endif
-        ).strength(-1, 3_600_000).noLootTable().noOcclusion().dynamicShape()
+        ).strength(-1, 3_600_000)
+                //#if MC_VERSION >= 11900
+                .noLootTable()
+                //#else
+                //$$ .noDrops()
+                //#endif
+                .noOcclusion().dynamicShape()
                 .isSuffocating((state, level, pos) -> false).isViewBlocking((state, level, pos) -> false)
                 //#if MC_VERSION >= 12000
                 .pushReaction(PushReaction.BLOCK)

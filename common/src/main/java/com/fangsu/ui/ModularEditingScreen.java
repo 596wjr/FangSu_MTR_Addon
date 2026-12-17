@@ -270,7 +270,7 @@ public class ModularEditingScreen extends Screen {
 
     private void drawCanvas(GraphicContext g, Target target) {
         if (canvas.w() <= 0 || canvas.h() <= 0) return;
-        fill(g, canvas, CANVAS, 255);
+        ModularEditorLayout.fill(g, canvas, CANVAS, 255);
         g.enableScissor(canvas.x(), canvas.y(), canvas.right(), canvas.bottom());
         try {
             int gridX = 16 - Math.floorMod(cameraX, 16);
@@ -293,7 +293,7 @@ public class ModularEditingScreen extends Screen {
                 g.pose().popPose();
             }
             if (input != null) {
-                fill(g, canvas, 0x59141922, 255);
+                ModularEditorLayout.fill(g, canvas, 0x59141922, 255);
                 if (editPart.root() != null) {
                     g.pose().pushPose();
                     try {
@@ -347,9 +347,9 @@ public class ModularEditingScreen extends Screen {
         }
 
         if (dirty) {
-            fill(g, saveBounds, saveButton.isHoveredOrFocused() ? 0xFF7DB4FF : ACCENT, 255);
+            ModularEditorLayout.fill(g, saveBounds, saveButton.isHoveredOrFocused() ? 0xFF7DB4FF : ACCENT, 255);
         } else {
-            fill(g, saveBounds, PANEL, 255);
+            ModularEditorLayout.fill(g, saveBounds, PANEL, 255);
             outline(g, saveBounds, saveButton.isHoveredOrFocused() ? SECONDARY : LINE, 255);
         }
         if (getFocused() == saveButton) outline(g, saveBounds.grow(1), TEXT, 255);
@@ -430,7 +430,7 @@ public class ModularEditingScreen extends Screen {
             int y = railY(i);
             if (y >= height) break;
             Rect tile = new Rect(2, y, rail - 4, 16);
-            fill(g, tile, group.family().getColor().getRGB(), 255);
+            ModularEditorLayout.fill(g, tile, group.family().getColor().getRGB(), 255);
             if (group == active) outline(g, tile.grow(1), ACCENT, 255);
             String initial = translate(group.family().getNameKey());
             if (!initial.isEmpty()) g.drawCenteredString(font, initial.substring(0, initial.offsetByCodePoints(0, 1)),
@@ -446,22 +446,22 @@ public class ModularEditingScreen extends Screen {
         if (target instanceof JoinTarget join) {
             Rect marker = join.marker();
             if (join.cavity() != null) {
-                fill(g, join.cavity(), 0x33569DFF, 255);
-                fill(g, new Rect(join.cavity().x() - 2, join.cavity().y(), 2, join.cavity().h()), ACCENT, 255);
+                ModularEditorLayout.fill(g, join.cavity(), 0x33569DFF, 255);
+                ModularEditorLayout.fill(g, new Rect(join.cavity().x() - 2, join.cavity().y(), 2, join.cavity().h()), ACCENT, 255);
                 if (join.stack().nodes().isEmpty()) {
                     dashed(g, join.cavity(), ACCENT, 255);
                     g.drawString(font, translate("modular.fangsu.drop.into"), join.cavity().x() + 4,
                             join.cavity().y() + 4, TEXT, false);
                 }
             }
-            fill(g, marker.grow(1), 0x66569DFF, 255);
-            fill(g, marker, ACCENT, 255);
-            fill(g, new Rect(marker.x(), marker.y() - 2, 1, 6), ACCENT, 255);
-            fill(g, new Rect(marker.right() - 1, marker.y() - 2, 1, 6), ACCENT, 255);
+            ModularEditorLayout.fill(g, marker.grow(1), 0x66569DFF, 255);
+            ModularEditorLayout.fill(g, marker, ACCENT, 255);
+            ModularEditorLayout.fill(g, new Rect(marker.x(), marker.y() - 2, 1, 6), ACCENT, 255);
+            ModularEditorLayout.fill(g, new Rect(marker.right() - 1, marker.y() - 2, 1, 6), ACCENT, 255);
             connector(g, marker.x(), marker.y() + 2, ACCENT, 255);
         } else if (target instanceof SlotTarget slot) {
             Rect area = slot.part().bounds();
-            fill(g, area, 0x33569DFF, 255);
+            ModularEditorLayout.fill(g, area, 0x33569DFF, 255);
             outline(g, area.grow(1), ACCENT, 255);
             outline(g, area.grow(2), 0x66569DFF, 255);
             if (slot.part().expression() != null) {
@@ -475,7 +475,7 @@ public class ModularEditingScreen extends Screen {
             dashed(g, free.area(), ACCENT, 255);
             Rect r = free.area();
             for (int x : new int[]{r.x(), r.right() - 3}) {
-                for (int y : new int[]{r.y(), r.bottom() - 3}) fill(g, new Rect(x, y, 3, 3), ACCENT, 192);
+                for (int y : new int[]{r.y(), r.bottom() - 3}) ModularEditorLayout.fill(g, new Rect(x, y, 3, 3), ACCENT, 192);
             }
         } else if (target instanceof Rejected rejected && rejected.area() != null) {
             int color = rejected.returning() ? ACCENT : DANGER;
@@ -487,13 +487,13 @@ public class ModularEditingScreen extends Screen {
 
     private void drawDeleteOverlay(GraphicContext g) {
         Rect pane = new Rect(0, canvas.y(), paletteEdge(), canvas.h());
-        fill(g, pane, 0x40FF5C5C, 255);
+        ModularEditorLayout.fill(g, pane, 0x40FF5C5C, 255);
         outline(g, pane, DANGER, 255);
         outline(g, pane.grow(-1), DANGER, 255);
         int x = pane.w() / 2;
         int y = pane.y() + pane.h() / 2 - 7;
-        fill(g, new Rect(x - 5, y + 2, 10, 2), TEXT, 255);
-        fill(g, new Rect(x - 2, y, 4, 2), TEXT, 255);
+        ModularEditorLayout.fill(g, new Rect(x - 5, y + 2, 10, 2), TEXT, 255);
+        ModularEditorLayout.fill(g, new Rect(x - 2, y, 4, 2), TEXT, 255);
         outline(g, new Rect(x - 4, y + 5, 8, 9), TEXT, 255);
         if (pane.w() >= 76) {
             g.drawCenteredString(font, translate("modular.fangsu.drop.delete"), x, y + 20, TEXT);
@@ -533,7 +533,7 @@ public class ModularEditingScreen extends Screen {
         String text = layout.ellipsize(label, Math.max(0, width - 10));
         int w = font.width(text) + 6;
         Rect box = new Rect(Math.max(2, Math.min(x, width - w - 2)), Math.max(1, Math.min(y, height - 13)), w, 12);
-        fill(g, box, TOPBAR, 255);
+        ModularEditorLayout.fill(g, box, TOPBAR, 255);
         outline(g, box, LINE, 255);
         g.drawString(font, text, box.x() + 3, box.y() + 2, color, false);
     }
@@ -566,7 +566,7 @@ public class ModularEditingScreen extends Screen {
                 int x = Math.max(4, Math.min(mouseX + 10, width - r.w() - 6));
                 int y = Math.max(canvas.y() + 4, Math.min(mouseY + 10, height - r.h() - 8));
                 Rect popup = new Rect(x - 4, y - 4, r.w() + 8, r.h() + 10);
-                fill(g, popup, TOPBAR, 255);
+                ModularEditorLayout.fill(g, popup, TOPBAR, 255);
                 outline(g, popup, LINE, 255);
                 g.pose().pushPose();
                 try {
@@ -587,7 +587,7 @@ public class ModularEditingScreen extends Screen {
         int w = lines.stream().limit(shown).mapToInt(font::width).max().orElse(0) + 8;
         int h = 10 * shown + 6;
         Rect box = new Rect(Math.max(2, Math.min(x, width - w - 2)), Math.max(canvas.y(), Math.min(y, height - h - 2)), w, h);
-        fill(g, box, TOPBAR, 255);
+        ModularEditorLayout.fill(g, box, TOPBAR, 255);
         outline(g, box, LINE, 255);
         for (int i = 0; i < shown; i++) g.drawString(font, lines.get(i), box.x() + 4, box.y() + 3 + i * 10, TEXT, false);
     }
@@ -649,8 +649,8 @@ public class ModularEditingScreen extends Screen {
         if (span <= viewport || length < 20) return;
         int thumb = Math.min(length - 1, Math.max(16, length * viewport / span));
         int offset = (length - thumb) * Math.max(0, Math.min(span - viewport, camera - start)) / (span - viewport);
-        fill(g, track, 0x99080A0F, alpha);
-        fill(g, vertical ? new Rect(track.x(), track.y() + offset, 3, thumb)
+        ModularEditorLayout.fill(g, track, 0x99080A0F, alpha);
+        ModularEditorLayout.fill(g, vertical ? new Rect(track.x(), track.y() + offset, 3, thumb)
                 : new Rect(track.x() + offset, track.y(), thumb, 3), 0xFF5A6578, alpha);
     }
 
@@ -1135,7 +1135,7 @@ public class ModularEditingScreen extends Screen {
         try {
             outline(g, r.grow(2), invalidInput ? 0x66FF5C5C : 0x66569DFF, 255);
             outline(g, r.grow(1), color, 255);
-            fill(g, r, 0xFFF4F7FC, 255);
+            ModularEditorLayout.fill(g, r, 0xFFF4F7FC, 255);
             input.render(g.asMinecraft(), mouseX, mouseY, tick);
             String hint = translate(invalidInput ? "modular.fangsu.edit.invalid_number"
                     : editPart.part().component().getKind() == ModularComponent.Kind.NUMBER
@@ -1183,11 +1183,13 @@ public class ModularEditingScreen extends Screen {
         invalidInput = false;
     }
 
+    //#if MC_VERSION < 12003
     @Override
     public void tick() {
         super.tick();
         if (input != null) input.tick();
     }
+    //#endif
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {

@@ -61,9 +61,31 @@ public class MultiLineTextWidget extends net.minecraft.client.gui.components.Mul
         if (!customBackground) super.renderBackground(graphics);
     }
     //#elseif MC_VERSION >= 11903
+    // 1.19.3/4 的背景方法是私有的。自定义底色时只绘制编辑内容和滚动条。
     //$$ @Override
-    //$$ protected void renderBackground(com.mojang.blaze3d.vertex.PoseStack pose) {
-    //$$     if (!customBackground) super.renderBackground(pose);
+    //#if MC_VERSION >= 11904
+    //$$ public void renderWidget(com.mojang.blaze3d.vertex.PoseStack pose, int mouseX, int mouseY, float delta) {
+    //$$     if (!customBackground) {
+    //$$         super.renderWidget(pose, mouseX, mouseY, delta);
+    //#else
+    //$$ public void renderButton(com.mojang.blaze3d.vertex.PoseStack pose, int mouseX, int mouseY, float delta) {
+    //$$     if (!customBackground) {
+    //$$         super.renderButton(pose, mouseX, mouseY, delta);
+    //#endif
+    //$$         return;
+    //$$     }
+    //$$     if (!visible) return;
+    //$$     GraphicContext graphics = GraphicContext.of(pose);
+    //$$     graphics.enableScissor(getX() + 1, getY() + 1, getX() + getWidth() - 1, getY() + getHeight() - 1);
+    //$$     pose.pushPose();
+    //$$     try {
+    //$$         pose.translate(0, -scrollAmount(), 0);
+    //$$         renderContents(pose, mouseX, mouseY, delta);
+    //$$     } finally {
+    //$$         pose.popPose();
+    //$$         graphics.disableScissor();
+    //$$     }
+    //$$     renderDecorations(pose);
     //$$ }
     //#else
     //$$ @Override

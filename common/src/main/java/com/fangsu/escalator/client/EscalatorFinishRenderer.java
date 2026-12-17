@@ -12,6 +12,7 @@ import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -74,7 +75,7 @@ final class EscalatorFinishRenderer {
         var client = Minecraft.getInstance();
         for (var entry : FILLS.entrySet()) {
             var fill = entry.getValue();
-            if (fill.bounds.distanceToSqr(camera) > 64 * 64 || frustum != null && !frustum.isVisible(fill.bounds)) continue;
+            if (EscalatorRenderer.distanceToSqr(fill.bounds, camera) > 64 * 64 || frustum != null && !frustum.isVisible(fill.bounds)) continue;
             BlockPos pos = entry.getKey();
             if (fill.materials == null) fill.materials = new Material[DIRECTIONS.length];
             var model = client.getBlockRenderer().getBlockModel(fill.state);
@@ -132,10 +133,12 @@ final class EscalatorFinishRenderer {
             case Z -> a;
         };
         int tint = material.tint();
-        double textureU = direction == Direction.EAST || direction == Direction.NORTH ? GRID - u : u;
-        double textureV = direction.getAxis() == Direction.Axis.Y ? v : GRID - v;
+        // 直接在图集端点之间插值，避免不同版本 getU/getV 的坐标范围差异。
+        TextureAtlasSprite sprite = material.sprite();
+        float textureU = direction == Direction.EAST || direction == Direction.NORTH ? 1 - b : b;
+        float textureV = direction.getAxis() == Direction.Axis.Y ? c : 1 - c;
         out.vertex(pose.pose(), x, y, z).color((tint >> 16) & 255, (tint >> 8) & 255, tint & 255, 255)
-                .uv(material.sprite().getU(textureU), material.sprite().getV(textureV))
+                .uv(Mth.lerp(textureU, sprite.getU0(), sprite.getU1()), Mth.lerp(textureV, sprite.getV0(), sprite.getV1()))
                 .overlayCoords(overlay).uv2(light)
                 .normal(pose.normal(), direction.getStepX(), direction.getStepY(), direction.getStepZ()).endVertex();
     }
