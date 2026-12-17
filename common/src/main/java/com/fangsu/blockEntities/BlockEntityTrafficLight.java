@@ -224,7 +224,7 @@ public class BlockEntityTrafficLight extends FunctionalObjBlockEntity {
         // 图形化程序（白名单：由交通灯程序积木库提供钩子）
         configs.add(new ProgramConfig(
                 ComponentHelper.translatable("modular.fangsu.tl.program"),
-                new ConfigSpec("program"),
+                new ConfigSpec("program").setParam("editor_title", new com.google.gson.JsonPrimitive("modular.fangsu.tl.title")),
                 () -> extra.getOrDefault(KEY_PROGRAM, DEFAULT_PROGRAM),
                 json -> {
                     Main.LOGGER.info("[TrafficLight] program setter: receiving length={}", json == null ? -1 : json.length());

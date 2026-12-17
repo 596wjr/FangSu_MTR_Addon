@@ -1,6 +1,7 @@
 package com.fangsu.extraConfig;
 
 import com.fangsu.mappings.ComponentHelper;
+import com.fangsu.utils.GraphicContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
@@ -12,6 +13,9 @@ public class MultiLineTextWidget extends net.minecraft.client.gui.components.Mul
 //#else
 //$$public class MultiLineTextWidget extends AbstractMultiLineEditBox {
 //#endif
+
+    private boolean customBackground;
+    private int customTextColor;
 
     public MultiLineTextWidget(
             int x, int y, int w, int h,
@@ -44,5 +48,34 @@ public class MultiLineTextWidget extends net.minecraft.client.gui.components.Mul
     public String getText() {
         return this.getValue();
     }
+
+    /** 由配置页绘制边框与底色，保留原有编辑、选区和滚动。 */
+    public void useCustomBackground(int textColor) {
+        customBackground = true;
+        customTextColor = textColor;
+    }
+
+    //#if MC_VERSION >= 12000
+    @Override
+    protected void renderBackground(net.minecraft.client.gui.GuiGraphics graphics) {
+        if (!customBackground) super.renderBackground(graphics);
+    }
+    //#elseif MC_VERSION >= 11903
+    //$$ @Override
+    //$$ protected void renderBackground(com.mojang.blaze3d.vertex.PoseStack pose) {
+    //$$     if (!customBackground) super.renderBackground(pose);
+    //$$ }
+    //#else
+    //$$ @Override
+    //$$ public void render(com.mojang.blaze3d.vertex.PoseStack pose, int mouseX, int mouseY, float delta) {
+    //$$     if (!customBackground) {
+    //$$         super.render(pose, mouseX, mouseY, delta);
+    //$$     } else {
+    //$$         String text = font.plainSubstrByWidth(getValue(), Math.max(1, getWidth() - 8));
+    //$$         GraphicContext.of(pose).drawString(font, text, x + 4, y + (getHeight() - 8) / 2,
+    //$$                 customTextColor, false);
+    //$$     }
+    //$$ }
+    //#endif
 }
 

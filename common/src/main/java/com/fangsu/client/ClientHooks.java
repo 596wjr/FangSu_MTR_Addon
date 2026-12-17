@@ -86,6 +86,9 @@ public final class ClientHooks {
         Main.LOGGER.error("打开方法没有被替换!");
     });
 
+    public static Consumer<com.fangsu.blockEntities.BlockEntityEscalatorPart> ESCALATOR_CELL_CHANGED = part -> {};
+    public static Consumer<net.minecraft.nbt.CompoundTag> ESCALATOR_PACKET = packet -> {};
+
     private ClientHooks() {
     }
 

@@ -3,10 +3,15 @@ package com.fangsu.render.sowcerext.reuse;
 import com.fangsu.Main;
 import com.fangsu.MainClient;
 import com.fangsu.render.sowcer.batch.BatchManager;
+import com.fangsu.render.sowcer.batch.EnqueueProp;
+import com.fangsu.render.sowcer.batch.ShaderProp;
 import com.fangsu.render.sowcer.math.Matrix4f;
+import com.fangsu.render.sowcer.model.VertArrays;
 import com.fangsu.render.sowcer.shader.ShaderManager;
+import com.fangsu.render.sowcer.util.AttrUtil;
 import com.fangsu.render.sowcer.util.GlStateTracker;
 import com.fangsu.render.sowcer.util.DrawContext;
+import com.fangsu.render.sowcer.vertex.VertAttrState;
 import com.fangsu.render.sowcerext.model.ModelCluster;
 import com.fangsu.render.sowcerext.model.integration.BufferSourceProxy;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -24,6 +29,9 @@ public class DrawScheduler {
     public final ShaderManager shaderManager = new ShaderManager();
 
     private final List<ClusterDrawCall> drawCalls = new ArrayList<>();
+    private final List<OpaqueDrawCall> opaqueDrawCalls = new ArrayList<>();
+
+    private record OpaqueDrawCall(VertArrays model, Matrix4f pose, int light) { }
 
     public void reloadShaders(ResourceManager resourceManager) throws IOException {
         shaderManager.reloadShaders(resourceManager);
@@ -34,17 +42,23 @@ public class DrawScheduler {
         drawCalls.add(new ClusterDrawCall(model, pose, light));
     }
 
+    public void enqueueOpaque(VertArrays model, Matrix4f pose, int light) {
+        if (!model.meshList.isEmpty()) opaqueDrawCalls.add(new OpaqueDrawCall(model, pose, light));
+    }
+
     public void commit(BufferSourceProxy vertexConsumers, DrawContext drawContext) {
         try {
             commitFrame(vertexConsumers,drawContext);
         } finally {
             // 队列只属于当前帧；着色器未就绪、兼容路径异常也不能积压旧帧和旧模型。
             drawCalls.clear();
+            opaqueDrawCalls.clear();
             batchManager.batches.clear();
         }
     }
 
     private void commitFrame(BufferSourceProxy vertexConsumers,DrawContext drawContext) {
+        if (drawCalls.isEmpty() && opaqueDrawCalls.isEmpty()) return;
         // ===== 兼容模式：使用私有 Immediate BufferSource =====
         if (MainClient.is_nte_loaded) {
             // 1. 创建私有的 Immediate BufferSource
@@ -86,7 +100,6 @@ public class DrawScheduler {
             return;
         }
         if (!drawContext.drawWithBlaze && !shaderManager.isReady()) return;
-        if (drawCalls.isEmpty()) return;
         if (drawContext.drawWithBlaze) {
             for (ClusterDrawCall drawCall : drawCalls) {
                 if (drawCall.model == null || drawCall.model.isClosed()) continue;
@@ -96,6 +109,11 @@ public class DrawScheduler {
             for (ClusterDrawCall drawCall : drawCalls) {
                 if (drawCall.model == null || drawCall.model.isClosed()) continue;
                 drawCall.model.enqueueOpaqueGl(batchManager, drawCall.pose, drawCall.light, drawContext);
+            }
+            for (OpaqueDrawCall drawCall : opaqueDrawCalls) {
+                var attrs = new VertAttrState().setColor(255, 255, 255, 255).setOverlayUVNoOverlay()
+                        .setLightmapUV(AttrUtil.exchangeLightmapUVBits(drawCall.light())).setModelMatrix(drawCall.pose());
+                batchManager.enqueue(drawCall.model(), new EnqueueProp(attrs), ShaderProp.DEFAULT);
             }
         }
         if (drawContext.drawWithBlaze || drawContext.sortTranslucentFaces) {

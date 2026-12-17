@@ -73,6 +73,10 @@ public abstract class ConfigEntry<T> {
             int x, int y, int labelWidth, int fieldWidth
     );
 
+    public ConfigWidget createFormWidget(int x, int y, int fieldWidth) {
+        return createWidget(x, y, 0, fieldWidth);
+    }
+
     public boolean isVisible() {
         if (showCondition == null) return true;
         return showCondition.apply(value);

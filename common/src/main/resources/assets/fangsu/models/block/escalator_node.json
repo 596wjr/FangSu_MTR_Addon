@@ -1,0 +1,40 @@
+{
+  "textures": {
+    "particle": "fangsu:block/escalator_node",
+    "marker": "fangsu:block/escalator_node"
+  },
+  "elements": [
+    {
+      "from": [
+        3,
+        0,
+        3
+      ],
+      "to": [
+        13,
+        2,
+        13
+      ],
+      "faces": {
+        "up": {
+          "texture": "#marker"
+        },
+        "down": {
+          "texture": "#marker"
+        },
+        "north": {
+          "texture": "#marker"
+        },
+        "south": {
+          "texture": "#marker"
+        },
+        "west": {
+          "texture": "#marker"
+        },
+        "east": {
+          "texture": "#marker"
+        }
+      }
+    }
+  ]
+}

@@ -49,6 +49,9 @@ import java.util.function.Consumer;
  * 与 {@link BasicConfigScreen.TextLabel}（同工程内的既有实现）用的是同一组阈值与同一套写法。
  */
 public abstract class NumericInputConfigScreen extends BasicConfigScreen {
+    @Override
+    protected boolean usesDefaultConfigFrame() { return false; }
+
 
     // ==================== 单行数值行的控件尺寸 ====================
     //
@@ -211,6 +214,40 @@ public abstract class NumericInputConfigScreen extends BasicConfigScreen {
                 : addInputOnlyRow(areaLeft, y, rowWidth, label, value, setter, current, onChanged);
     }
 
+    protected record NumericControls(SliderWidget slider, AbstractWidget valueButton, EditBox editor) {}
+
+    /** 侧栏给出控件位置，共用这里的单行编辑状态机与提交回调。 */
+    protected final NumericControls addSidebarNumericControl(int x, int y, int width, Component label,
+            float min, float max, float step, Consumer<Float> setter, FloatGetter current, Runnable onChanged) {
+        int index = numericFields.size();
+        NumericRow row = new NumericRow(index, current);
+        row.commitOnly = true;
+        if (useSliderInput) {
+            row.slider = new SliderWidget(x, y, width, VALUE_BOX_HEIGHT, label, current.get(), min, max, step, value -> {
+                setter.accept(value);
+                onChanged.run();
+            });
+            addRenderableWidget(row.slider);
+            addEntry(row.slider, y, label.getString());
+        }
+        row.box = new NumericField(x + 5, y + 5, Math.max(1, width - 31), index, setter, current, onChanged,
+                row, 9, label);
+        row.box.setBordered(false);
+        row.box.setInitialValue(current.get());
+        addRenderableWidget(row.box);
+        addEntry(row.box, y + 5, label.getString());
+        row.button = new ValueButton(x, y, width, index, row);
+        row.button.setMessage(label);
+        row.button.visible = !useSliderInput;
+        addRenderableWidget(row.button);
+        addEntry(row.button, y, label.getString());
+        row.refreshDisplay();
+        registerRow(row);
+        return new NumericControls(row.slider, row.button, row.box);
+    }
+
+    protected void numericCommitFeedback(AbstractWidget source, Float attempted, float actual) { }
+
     /**
      * 数字转字符串（最多 4 位小数，去掉无意义的尾随 0）：
      * {@code 1.5 → "1.5"}、{@code 270 → "270"}、{@code 0.7175 → "0.7175"}、{@code -0 → "0"}。
@@ -363,6 +400,10 @@ public abstract class NumericInputConfigScreen extends BasicConfigScreen {
         editingIndex = index;
         editingField = row.box;
         row.box.setFocused(true);
+        if (row.commitOnly) {
+            row.box.setCursorPosition(row.box.getValue().length());
+            row.box.setHighlightPos(0);
+        }
     }
 
     /** 点击数值按钮后，容器应把键盘事件交给刚打开的输入框。 */
@@ -427,8 +468,8 @@ public abstract class NumericInputConfigScreen extends BasicConfigScreen {
      * 取消编辑（Esc）：<b>一个字节都不写</b>，把输入框文本恢复成当前真值后收起输入框。
      * <p>
      * 与 {@link #finishEdit()}（提交）的区别只在于「不回写数据」；输入过程中
-     * {@link NumericField} 的 responder 已经实时写过合法的中间值，而 Esc 的语义是
-     * 「放弃本次键入」，因此恢复文本后不触碰 {@code setter} / {@code onChanged}。
+     * 旧页面的 {@link NumericField} 会即时写回，侧栏则在提交时才写回。
+     * Esc 恢复文本，但不触碰 {@code setter} / {@code onChanged}。
      */
     private void cancelEdit() {
         if (editingIndex < 0) {
@@ -515,6 +556,7 @@ public abstract class NumericInputConfigScreen extends BasicConfigScreen {
         private ValueButton button;
         /** 静默回写标志：为 true 时输入框的 responder 只更新文本、不写值。 */
         private boolean silent;
+        private boolean commitOnly;
 
         NumericRow(int index, FloatGetter current) {
             this.index = index;
@@ -626,7 +668,18 @@ public abstract class NumericInputConfigScreen extends BasicConfigScreen {
         public void setFocused(boolean focused) {
             // 1.18.2 的 AbstractWidget#setFocused 是 protected，这里放宽为 public（Java 允许），
             // 因此在两个版本上都能作为覆写编过（同 NumericField#setFocused）。
-            super.setFocused(false);
+            super.setFocused(row.commitOnly && focused);
+        }
+
+        @Override
+        public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+            if (row.commitOnly && visible && active && NumericInputConfigScreen.this.getFocused() == this
+                    && (keyCode == 257 || keyCode == 335 || keyCode == 32)) {
+                beginEdit(rowIndex);
+                NumericInputConfigScreen.this.setFocused(row.box);
+                return true;
+            }
+            return super.keyPressed(keyCode, scanCode, modifiers);
         }
 
         private void draw(GraphicContext g, int mouseX, int mouseY) {
@@ -737,15 +790,19 @@ public abstract class NumericInputConfigScreen extends BasicConfigScreen {
 
         NumericField(int x, int y, int width, int rowIndex,
                      Consumer<Float> setter, FloatGetter current, Runnable onChanged, NumericRow row) {
-            super(NumericInputConfigScreen.this.font, x, y, width, VALUE_BOX_HEIGHT,
-                    ComponentHelper.empty());
+            this(x, y, width, rowIndex, setter, current, onChanged, row, VALUE_BOX_HEIGHT, ComponentHelper.empty());
+        }
+
+        NumericField(int x, int y, int width, int rowIndex, Consumer<Float> setter, FloatGetter current,
+                     Runnable onChanged, NumericRow row, int height, Component label) {
+            super(NumericInputConfigScreen.this.font, x, y, width, height, label);
             this.rowIndex = rowIndex;
             this.setter = setter;
             this.current = current;
             this.onChanged = onChanged;
             this.row = row;
             this.setResponder(text -> {
-                if (row.silent) {
+                if (row.silent || row.commitOnly) {
                     // 程序回写（滑块 → 输入框）不写值，否则会二次重建轨道
                     return;
                 }
@@ -786,7 +843,11 @@ public abstract class NumericInputConfigScreen extends BasicConfigScreen {
             if (this.isFocused() && (keyCode == 257 || keyCode == 335)) {
                 // 257 / 335 = 回车 / 小键盘回车。在 super 之前拦下：不同 MC 版本里 EditBox 对回车的
                 // 默认处理并不一致（有的只把 responder 再叫一次、有的不处理），自己接管最稳。
-                commit();
+                if (row.commitOnly && parseFieldValue(this.getValue()) == null) {
+                    numericCommitFeedback(row.button, null, current.get());
+                } else {
+                    commit();
+                }
                 return true;
             }
             if (this.isFocused() && keyCode == 256) {
@@ -827,12 +888,14 @@ public abstract class NumericInputConfigScreen extends BasicConfigScreen {
             }
             final Float parsed = parseFieldValue(this.getValue());
             if (parsed == null) {
+                if (row.commitOnly) numericCommitFeedback(row.button, null, current.get());
                 row.writeFieldSilently(formatFieldValue(current.get()));
                 return;
             }
             setter.accept(parsed);
             row.applyToSlider(parsed);
             onChanged.run();
+            if (row.commitOnly) numericCommitFeedback(row.button, parsed, current.get());
             // 文本规范化为「真正落库的值」：可能被硬边界钳制（方向则是回绕）过，不能停在用户键入的原文
             row.writeFieldSilently(formatFieldValue(current.get()));
         }

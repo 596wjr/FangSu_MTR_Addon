@@ -8,6 +8,9 @@ import net.minecraft.network.chat.Component;
 
 /** 配置与报站页面共用的轻量主题，保留原生键盘导航、滚动和旁白。 */
 public abstract class ThemedConfigScreen extends BasicConfigScreen {
+    @Override
+    protected boolean usesDefaultConfigFrame() { return false; }
+
     protected ThemedConfigScreen(Component title){super(title);}
     @Override protected int getPanelLeft(){return Math.max(8,(width-960)/2);}
     @Override protected int getPanelRight(){return width-getPanelLeft();}

@@ -8,13 +8,22 @@ import net.minecraft.network.chat.Component;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 public class ConfigWidget extends AbstractWidget {
 
     private final List<AbstractWidget> children = new ArrayList<>();
     private final int labelWidth;
+    private boolean showLabel = true;
+    private AbstractWidget focusedChild;
     private int labelColor=0x202020;
-    public ConfigWidget setLabelColor(int color){labelColor=color;return this;}
+    public ConfigWidget setLabelColor(int color) {
+        labelColor = color;
+        for (AbstractWidget child : children) {
+            if (child instanceof ConfigWidget row) row.setLabelColor(color);
+        }
+        return this;
+    }
 
     public ConfigWidget(
             int x,
@@ -31,6 +40,73 @@ public class ConfigWidget extends AbstractWidget {
             this.children.add(w);
         }
     }
+
+    /** 表单统一绘制标签，外层行包含窄屏下放在字段上方的标题。 */
+    public ConfigWidget asFormRow(int labelHeight) {
+        showLabel = false;
+        height += labelHeight;
+        //#if MC_VERSION >= 11903
+        super.setY(getY() - labelHeight);
+        //#else
+        //$$ y -= labelHeight;
+        //#endif
+        return this;
+    }
+
+    /** 遍历现有字段，供配置页自定义绘制。容器继续负责输入事件与焦点转发。 */
+    public void forEachControl(Consumer<AbstractWidget> visitor) {
+        visitControls(children, visitor);
+    }
+
+    static void visitControls(List<AbstractWidget> children, Consumer<AbstractWidget> visitor) {
+        for (AbstractWidget child : children) {
+            if (child instanceof ConfigWidget row) {
+                if (row.visible) row.forEachControl(visitor);
+            } else if (child instanceof CompoundWidget compound) {
+                if (compound.visible) compound.forEachControl(visitor);
+            } else {
+                visitor.accept(child);
+            }
+        }
+    }
+
+    public AbstractWidget focusedControl() {
+        AbstractWidget child = focusedChild != null && focusedChild.visible ? focusedChild : firstControl();
+        if (child instanceof ConfigWidget row) return row.focusedControl();
+        return child instanceof CompoundWidget compound ? compound.focusedControl() : child;
+    }
+
+    public AbstractWidget controlAt(double x, double y) {
+        for (AbstractWidget child : children) {
+            if (!child.visible) continue;
+            if (child instanceof ConfigWidget row) {
+                AbstractWidget control = row.controlAt(x, y);
+                if (control != null) return control;
+            } else if (child instanceof CompoundWidget compound) {
+                AbstractWidget control = compound.controlAt(x, y);
+                if (control != null) return control;
+            } else if (child.isMouseOver(x, y)) {
+                return child;
+            }
+        }
+        return null;
+    }
+
+    private AbstractWidget firstControl() {
+        for (AbstractWidget child : children) {
+            if (child.visible && child.active) return child;
+        }
+        return null;
+    }
+
+    //#if MC_VERSION >= 11904
+    @Override
+    public void setFocused(boolean focused) {
+        super.setFocused(focused);
+        if (focused && !showLabel && (focusedChild == null || !focusedChild.visible)) syncFocus(firstControl());
+        if (!focused) syncFocus(null);
+    }
+    //#endif
 
     public static ConfigWidget fromLocal(
             int x,
@@ -81,7 +157,7 @@ public class ConfigWidget extends AbstractWidget {
         if (!visible || !active) {
             return false;
         }
-        return forwardToChildren(w -> w.isFocused() && w.keyPressed(keyCode, scanCode, modifiers));
+        return focusedChild != null && focusedChild.visible && focusedChild.keyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override
@@ -89,7 +165,7 @@ public class ConfigWidget extends AbstractWidget {
         if (!visible || !active) {
             return false;
         }
-        return forwardToChildren(w -> w.isFocused() && w.charTyped(codePoint, modifiers));
+        return focusedChild != null && focusedChild.visible && focusedChild.charTyped(codePoint, modifiers);
     }
 
     /* ================== 渲染 ================== */
@@ -103,7 +179,7 @@ public class ConfigWidget extends AbstractWidget {
                 ? font.plainSubstrByWidth(getMessage().getString(), maxWidth)
                 : getMessage().getString();
         int textY = getY() + (height - 8) / 2;
-        gui.drawString(font, label, getX(), textY, labelColor, false);
+        if (showLabel) gui.drawString(font, label, getX(), textY, labelColor, false);
         for (AbstractWidget w : children) {
             w.render(gui, mouseX, mouseY, partialTick);
         }
@@ -117,7 +193,7 @@ public class ConfigWidget extends AbstractWidget {
     //$$            ? font.plainSubstrByWidth(getMessage().getString(), maxWidth)
     //$$            : getMessage().getString();
     //$$    int textY = getY() + (height - 8) / 2;
-    //$$    font.draw(poseStack, label, (float) getX(), (float) textY, labelColor);
+    //$$    if (showLabel) font.draw(poseStack, label, (float) getX(), (float) textY, labelColor);
     //$$    for (AbstractWidget w : children) {
     //$$        w.render(poseStack, mouseX, mouseY, partialTick);
     //$$    }
@@ -131,7 +207,7 @@ public class ConfigWidget extends AbstractWidget {
     //$$            ? font.plainSubstrByWidth(getMessage().getString(), maxWidth)
     //$$            : getMessage().getString();
     //$$    int textY = getY() + (height - 8) / 2;
-    //$$    font.draw(poseStack, label, (float) getX(), (float) textY, labelColor);
+    //$$    if (showLabel) font.draw(poseStack, label, (float) getX(), (float) textY, labelColor);
     //$$    for (AbstractWidget w : children) {
     //$$        w.render(poseStack, mouseX, mouseY, partialTick);
     //$$    }
@@ -145,7 +221,7 @@ public class ConfigWidget extends AbstractWidget {
     //$$            ? font.plainSubstrByWidth(getMessage().getString(), maxWidth)
     //$$            : getMessage().getString();
     //$$    int textY = this.y + (height - 8) / 2;
-    //$$    font.draw(poseStack, label, (float) this.x, (float) textY, labelColor);
+    //$$    if (showLabel) font.draw(poseStack, label, (float) this.x, (float) textY, labelColor);
     //$$    for (AbstractWidget w : children) {
     //$$        w.render(poseStack, mouseX, mouseY, partialTick);
     //$$    }
@@ -180,7 +256,8 @@ public class ConfigWidget extends AbstractWidget {
     //$$    this.x = x;
     //$$    if (delta != 0) {
     //$$        for (AbstractWidget w : children) {
-    //$$            w.x += delta;
+    //$$            if (w instanceof ConfigWidget row) row.setX(w.x + delta);
+    //$$            else w.x += delta;
     //$$        }
     //$$    }
     //$$}
@@ -190,7 +267,10 @@ public class ConfigWidget extends AbstractWidget {
     //$$    this.y = y;
     //$$    if (delta != 0) {
     //$$        for (AbstractWidget w : children) {
-    //$$            w.y += delta;
+    //$$             if (w instanceof ConfigWidget row) row.setY(w.y + delta);
+    //$$             else if (w instanceof CompoundWidget compound) compound.setY(w.y + delta);
+    //$$             else if (w instanceof SliderWidget slider) slider.setY(w.y + delta);
+    //$$             else w.y += delta;
     //$$        }
     //$$    }
     //$$}
@@ -222,12 +302,16 @@ public class ConfigWidget extends AbstractWidget {
      * 控制同一行配置控件的焦点互斥�?
      */
     private void syncFocus(AbstractWidget focused) {
-        for (AbstractWidget other : children) {
-            //#if MC_VERSION >= 12000
-            other.setFocused(other == focused);
-            //#else
-            //$$ if (other == focused && other != null) { try { java.lang.reflect.Method m = AbstractWidget.class.getDeclaredMethod("setFocused", boolean.class); m.setAccessible(true); m.invoke(other, true); } catch (Exception ignored) {} }
-            //#endif
-        }
+        focusedChild = focused;
+        for (AbstractWidget child : children) updateChildFocus(child, child == focused);
+    }
+
+    static void updateChildFocus(AbstractWidget widget, boolean focused) {
+        //#if MC_VERSION >= 11904
+        widget.setFocused(focused);
+        //#else
+        //$$ if (widget instanceof ConfigWidget row && !focused) row.syncFocus(null);
+        //$$ else if (widget instanceof net.minecraft.client.gui.components.EditBox input) input.setFocus(focused);
+        //#endif
     }
 }

@@ -64,6 +64,11 @@ public class SliderWidget extends AbstractWidget {
         return value;
     }
 
+    /** 当前值在轨道上的位置，供配置页自定义绘制滑块。 */
+    public float getProgress() {
+        return max > min ? Math.max(0, Math.min(1, (value - min) / (max - min))) : 0;
+    }
+
     //#if MC_VERSION >= 11903
     @Override
     public void setY(int y) {

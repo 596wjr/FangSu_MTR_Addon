@@ -1,0 +1,68 @@
+{
+  "variants": {
+    "rotation=0": {
+      "model": "fangsu:block/escalator_node",
+      "y": 0
+    },
+    "rotation=1": {
+      "model": "fangsu:block/escalator_node_22_5",
+      "y": 0
+    },
+    "rotation=2": {
+      "model": "fangsu:block/escalator_node_45",
+      "y": 0
+    },
+    "rotation=3": {
+      "model": "fangsu:block/escalator_node_neg22_5",
+      "y": 90
+    },
+    "rotation=4": {
+      "model": "fangsu:block/escalator_node",
+      "y": 90
+    },
+    "rotation=5": {
+      "model": "fangsu:block/escalator_node_22_5",
+      "y": 90
+    },
+    "rotation=6": {
+      "model": "fangsu:block/escalator_node_45",
+      "y": 90
+    },
+    "rotation=7": {
+      "model": "fangsu:block/escalator_node_neg22_5",
+      "y": 180
+    },
+    "rotation=8": {
+      "model": "fangsu:block/escalator_node",
+      "y": 180
+    },
+    "rotation=9": {
+      "model": "fangsu:block/escalator_node_22_5",
+      "y": 180
+    },
+    "rotation=10": {
+      "model": "fangsu:block/escalator_node_45",
+      "y": 180
+    },
+    "rotation=11": {
+      "model": "fangsu:block/escalator_node_neg22_5",
+      "y": 270
+    },
+    "rotation=12": {
+      "model": "fangsu:block/escalator_node",
+      "y": 270
+    },
+    "rotation=13": {
+      "model": "fangsu:block/escalator_node_22_5",
+      "y": 270
+    },
+    "rotation=14": {
+      "model": "fangsu:block/escalator_node_45",
+      "y": 270
+    },
+    "rotation=15": {
+      "model": "fangsu:block/escalator_node_neg22_5",
+      "y": 0
+    }
+  }
+}

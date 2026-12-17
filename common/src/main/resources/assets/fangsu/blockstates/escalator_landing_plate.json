@@ -1,0 +1,20 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "fangsu:block/escalator_landing_plate",
+      "y": 0
+    },
+    "facing=east": {
+      "model": "fangsu:block/escalator_landing_plate",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "fangsu:block/escalator_landing_plate",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "fangsu:block/escalator_landing_plate",
+      "y": 270
+    }
+  }
+}

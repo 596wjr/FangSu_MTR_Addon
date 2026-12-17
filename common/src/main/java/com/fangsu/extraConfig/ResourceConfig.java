@@ -63,8 +63,18 @@ public class ResourceConfig extends ConfigEntry<String> {
 
     @Override
     public ConfigWidget createWidget(int x, int y, int labelW, int fieldW) {
-        int btnW = Math.min(60, Math.max(40, fieldW / 4));
-        int fieldAreaW = fieldW - btnW - 4;
+        return createWidget(x, y, labelW, fieldW, false);
+    }
+
+    @Override
+    public ConfigWidget createFormWidget(int x, int y, int fieldWidth) {
+        return createWidget(x, y, 0, fieldWidth, true);
+    }
+
+    private ConfigWidget createWidget(int x, int y, int labelW, int fieldW, boolean form) {
+        boolean stacked = form && fieldW < 150;
+        int btnW = stacked ? fieldW : form ? 52 : Math.min(60, Math.max(40, fieldW / 4));
+        int fieldAreaW = stacked ? fieldW : fieldW - btnW - 4;
         int height = 20;
 
         // ---------- EditBox ----------
@@ -86,23 +96,12 @@ public class ResourceConfig extends ConfigEntry<String> {
 
         // ---------- Browse Button ----------
 
-        //#if MC_VERSION >= 11903
-        Button button = Button.builder(
-                ComponentHelper.translatable("ui.fangsu.common.browse"),
-                btn -> openSelectionScreen()
-        ).bounds(x + labelW + fieldAreaW + 4, y, btnW, height).build();
-        //#else
-        //$$ Button button = new Button(x + labelW + fieldAreaW + 4, y, btnW, height, ComponentHelper.translatable("ui.fangsu.common.browse"), btn -> openSelectionScreen());
-        //#endif
+        int btnX = x + labelW + (stacked ? 0 : fieldAreaW + 4);
+        int btnY = y + (stacked ? height + 4 : 0);
+        Button button = ComponentHelper.button(btnX, btnY, btnW, height,
+                ComponentHelper.translatable("ui.fangsu.common.browse"), btn -> openSelectionScreen());
 
-        return new ConfigWidget(
-                x, y,
-                labelW + fieldW,
-                height,
-                labelW,
-                title,
-                editBox, button
-        );
+        return new ConfigWidget(x, y, labelW + fieldW, stacked ? 2 * height + 4 : height, labelW, title, editBox, button);
     }
 
     /** 打开资源选择 UI */

@@ -38,9 +38,11 @@
     "TrainRendererBaseCameraMixin",
     "PlatformOverlayWorldMixin",
     "PlatformFrustumAccessor",
+    "EscalatorCameraMixin",
     "TicketItemRendererMixin"
   ],
   "mixins": [
+    "EscalatorGuardCollisionMixin",
     "TicketMachineChunkMixin",
     "TrainTrackAccessor",
     "TrainDataServerMixin",

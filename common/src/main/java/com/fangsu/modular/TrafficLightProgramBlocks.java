@@ -56,28 +56,32 @@ public final class TrafficLightProgramBlocks {
     /** 数码管显示组（对应 displays 配置的键）：red/green。 */
     public static final List<String> DISPLAY_ITEMS = List.of("red", "green");
 
+    private static final Color FLOW = new Color(0xE8731A);
+    private static final Color WAIT = new Color(0x8A5CF5);
+    private static final Color LIGHT = new Color(0xE0506A);
+    private static final Color DISPLAY = new Color(0x0E9F7E);
+
     public static void init() {
         ModularBlockFactory f = ModularBlockFactory.getInstance();
-        // 图例：族颜色用黄绿红三色混合的交通灯黄
-        f.registerFamily(FAM_TRAFFIC_LIGHT, "modular.fangsu.family.modular_traffic_light", new Color(0xf2c037));
+        f.registerFamily(FAM_TRAFFIC_LIGHT, "modular.fangsu.family.modular_traffic_light", FLOW);
 
         // 起始：设置初始时间偏移[double]（HAT）
         f.register(ModularBlockBuilder.of(TYPE_START_OFFSET)
-                .family(FAM_TRAFFIC_LIGHT).color(new Color(0xe07b39)).hat()
+                .family(FAM_TRAFFIC_LIGHT).color(FLOW).hat()
                 .text("modular.fangsu.tl.start_offset")
                 .num("offset", 0d)
                 .build());
 
         // 循环（无下方链接）：C 形容器，永久循环包住灯与等待
         f.register(ModularBlockBuilder.of(TYPE_LOOP)
-                .family(FAM_TRAFFIC_LIGHT).color(new Color(0x5b8bd4)).containerBlock().terminatesStack()
+                .family(FAM_TRAFFIC_LIGHT).color(FLOW).containerBlock().terminatesStack()
                 .text("modular.fangsu.tl.loop")
                 .container("body")
                 .build());
 
         // 设置灯[下拉框]为[布尔]
         f.register(ModularBlockBuilder.of(TYPE_SET_LIGHT)
-                .family(FAM_TRAFFIC_LIGHT).color(new Color(0x3aa86a)).stack()
+                .family(FAM_TRAFFIC_LIGHT).color(LIGHT).stack()
                 .text("modular.fangsu.tl.set_light")
                 .choice("light", LIGHT_ITEMS)
                 .text("modular.fangsu.tl.to")
@@ -86,7 +90,7 @@ public final class TrafficLightProgramBlocks {
 
         // 等待[double]
         f.register(ModularBlockBuilder.of(TYPE_WAIT)
-                .family(FAM_TRAFFIC_LIGHT).color(new Color(0x9966cc)).stack()
+                .family(FAM_TRAFFIC_LIGHT).color(WAIT).stack()
                 .text("modular.fangsu.tl.wait")
                 .num("sec", 1d)
                 .build());
@@ -95,7 +99,7 @@ public final class TrafficLightProgramBlocks {
 
         // 设置显示[ENUM]为[BOOL]：整体亮/灭
         f.register(ModularBlockBuilder.of(TYPE_DISPLAY_ON)
-                .family(FAM_TRAFFIC_LIGHT).color(new Color(0x2f6f8f)).stack()
+                .family(FAM_TRAFFIC_LIGHT).color(DISPLAY).stack()
                 .text("modular.fangsu.tl.display_on")
                 .choice("disp", DISPLAY_ITEMS)
                 .text("modular.fangsu.tl.to")
@@ -104,7 +108,7 @@ public final class TrafficLightProgramBlocks {
 
         // 设置显示[ENUM]为[INT]：把整数按位拆分显示到该组显示位（第1位高阶）
         f.register(ModularBlockBuilder.of(TYPE_DISPLAY_VALUE)
-                .family(FAM_TRAFFIC_LIGHT).color(new Color(0x2f6f8f)).stack()
+                .family(FAM_TRAFFIC_LIGHT).color(DISPLAY).stack()
                 .text("modular.fangsu.tl.display_value")
                 .choice("disp", DISPLAY_ITEMS)
                 .text("modular.fangsu.tl.to")
@@ -114,7 +118,7 @@ public final class TrafficLightProgramBlocks {
         // 设置显示[ENUM]显示内容为[INT(16进制)]：按共阳型段码送数，字节按 hgfedcba 对应 bit7..bit0
         // （段 a=bit0…h=bit7；共阳 0=亮、1=灭）。如 0xC0=1100 0000 → g/h 灭、a-f 亮 = 显示"0"
         f.register(ModularBlockBuilder.of(TYPE_DISPLAY_HEX)
-                .family(FAM_TRAFFIC_LIGHT).color(new Color(0x2f6f8f)).stack()
+                .family(FAM_TRAFFIC_LIGHT).color(DISPLAY).stack()
                 .text("modular.fangsu.tl.display_hex")
                 .choice("disp", DISPLAY_ITEMS)
                 .text("modular.fangsu.tl.display_hex_to")
@@ -123,7 +127,7 @@ public final class TrafficLightProgramBlocks {
 
         // 显示[ENUM]开始倒计时
         f.register(ModularBlockBuilder.of(TYPE_DISPLAY_CD_START)
-                .family(FAM_TRAFFIC_LIGHT).color(new Color(0x2f6f8f)).stack()
+                .family(FAM_TRAFFIC_LIGHT).color(DISPLAY).stack()
                 .text("modular.fangsu.tl.display_cd_start")
                 .choice("disp", DISPLAY_ITEMS)
                 .text("modular.fangsu.tl.display_cd_start_to")
@@ -131,7 +135,7 @@ public final class TrafficLightProgramBlocks {
 
         // 显示[ENUM]停止倒计时
         f.register(ModularBlockBuilder.of(TYPE_DISPLAY_CD_STOP)
-                .family(FAM_TRAFFIC_LIGHT).color(new Color(0x2f6f8f)).stack()
+                .family(FAM_TRAFFIC_LIGHT).color(DISPLAY).stack()
                 .text("modular.fangsu.tl.display_cd_stop")
                 .choice("disp", DISPLAY_ITEMS)
                 .text("modular.fangsu.tl.display_cd_stop_to")
